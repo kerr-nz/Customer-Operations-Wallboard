@@ -29,9 +29,19 @@ function setStack(stack: string[]): void {
 }
 
 export function recordEntryPoint(): void {
+  const path = window.location.pathname;
+  if (!isCustomerPath(path)) return;
   const stack = getStack();
-  if (stack.length === 0 && isCustomerPath(window.location.pathname)) {
-    setStack([window.location.pathname]);
+  if (stack.length === 0) {
+    setStack([path]);
+    return;
+  }
+  // A fresh page load on a shallower wallboard URL upgrades the recorded
+  // entry point (latest entry wins). In-app navigation never calls this.
+  const currentDepth = getUrlDepth(path);
+  const recordedDepth = getUrlDepth(stack[0]);
+  if (recordedDepth >= 0 && currentDepth < recordedDepth) {
+    setStack([path]);
   }
 }
 

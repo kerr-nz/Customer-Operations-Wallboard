@@ -16,9 +16,12 @@ export function ViewToggle({ customerId, activeView, activeSlug = null }: ViewTo
   const [groups, setGroups] = useState<TeamGroup[]>([]);
   const [, setLocation] = useLocation();
   const entryDepth = getEntryDepth();
-  const showCompany = entryDepth <= 0 || entryDepth === -1;
-  const showAllTeams = entryDepth <= 1 || entryDepth === -1;
-  const showAllGroups = entryDepth < 2 || entryDepth === -1;
+  // Company-level (0) and teams-level (1) entry both get full navigation;
+  // only group sub-wallboard entry (2) stays locked down. Unknown (-1) is unrestricted.
+  const fullNav = entryDepth < 2;
+  const showCompany = fullNav;
+  const showAllTeams = fullNav;
+  const showAllGroups = fullNav;
 
   useEffect(() => {
     fetch(`/api/customers/${customerId}/groups`)
