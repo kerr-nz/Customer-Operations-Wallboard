@@ -3,7 +3,7 @@
 - [Replit proxy client IP](replit-proxy-client-ip.md) — Replit has MANY proxy hops; trust proxy=1 resolves client IP to 127.0.0.1. Trust loopback+linklocal+uniquelocal subnets to get the real visitor IP.
 - [IP allowlist view gate](ip-allowlist-view-gate.md) — allowlist gates who can VIEW wallboards without login (empty = login required); not a webhook filter; admin always needs login.
 - [Spoke event ordering](spoke-event-ordering.md) — call.not_answered arrives BEFORE the rollover data action; payload waitTime measures from initial ring, not the current team's ring.
-- [/0 CIDR bug + screenshot auth](ip-cidr-slash0-bug.md) — 0.0.0.0/0 never matches (JS shift wrap); screenshot browser drops dev-login cookies — temporarily allowlist 0.0.0.0/1+128.0.0.0/1 instead.
+- [/0 CIDR bug + screenshot auth](ip-cidr-slash0-bug.md) — 0.0.0.0/0 never matches; for signed-in screenshots use headless chromium + dev-login returnTo (Screenshot tool drops cookies).
 - [Fresh-install schema bootstrap](fresh-install-schema.md) — bootstrap module must create all tables before session store/migrations; mirror any new migration column there; test cold-start in one shell session.
 - [Phone geocoding quirks](phone-geocoding.md) — geocoder returns region names (Ontario, Kansas) or null for mobiles; map regions to adminCodes and hash-scatter across major cities, never country centers.
 - [Busy reason payload](busy-reason-payload.md) — availabilitySummary is the authoritative busy label; reason/end-time field names were guessed, verify against a real payload.

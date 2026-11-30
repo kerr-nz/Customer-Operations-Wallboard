@@ -7,6 +7,7 @@ import { ViewToggle } from "@/components/ViewToggle";
 import { WallboardHeader } from "@/components/WallboardHeader";
 import { CompanyLogo } from "@/components/CompanyLogo";
 import { useState, useEffect } from "react";
+import { boardKey } from "@shared/boards";
 
 interface DashboardProps {
   customerId: string;
@@ -41,6 +42,7 @@ export default function Dashboard({ customerId }: DashboardProps) {
         subtitle="Live Operations"
         connected={connected}
         viewToggle={<ViewToggle customerId={customerId} activeView="company" />}
+        boardKey={boardKey({ kind: "customer", customerId })}
       />
 
       <main className="flex-1 overflow-auto p-4 flex flex-col gap-4">

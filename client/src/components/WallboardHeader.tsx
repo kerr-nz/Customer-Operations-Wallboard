@@ -2,6 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Wifi, WifiOff, Sun, Moon, ArrowLeft } from "lucide-react";
 import { useState, useEffect, type ReactNode } from "react";
+import { MyBoardsControls } from "@/components/MyBoardsControls";
 
 function ThemeToggle() {
   const [dark, setDark] = useState(true);
@@ -66,6 +67,9 @@ interface WallboardHeaderProps {
   onBack?: () => void;
   // Pages without a live feed (e.g. reports) hide the connection badge.
   hideConnection?: boolean;
+  // "My boards" key of the board being viewed; shows the add/remove toggle
+  // for signed-in users. The "My boards" link is always shown when signed in.
+  boardKey?: string;
 }
 
 export function WallboardHeader({
@@ -78,6 +82,7 @@ export function WallboardHeader({
   showBack = false,
   onBack,
   hideConnection = false,
+  boardKey,
 }: WallboardHeaderProps) {
   return (
     <header className="flex items-center justify-between gap-4 px-4 py-3 border-b flex-wrap">
@@ -98,6 +103,7 @@ export function WallboardHeader({
 
       <div className="flex items-center gap-3">
         {viewToggle}
+        <MyBoardsControls boardKey={boardKey} />
         <LiveClock />
         {!hideConnection && <Badge
           variant={connected ? "secondary" : "destructive"}

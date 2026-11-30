@@ -38,6 +38,8 @@ import {
 } from "lucide-react";
 import { useLocation } from "wouter";
 import { useBackNav } from "@/lib/nav";
+import { boardKey } from "@shared/boards";
+import { MyBoardsControls } from "@/components/MyBoardsControls";
 import { CompanyLogo } from "@/components/CompanyLogo";
 import { getBusyLabel } from "@shared/availability";
 
@@ -550,6 +552,7 @@ export default function TeamWallboard({ customerId, teamId }: TeamWallboardProps
         </div>
 
         <div className="flex items-center gap-3 flex-wrap">
+          <MyBoardsControls boardKey={boardKey({ kind: "team", customerId, teamId })} />
           <LiveClock />
           <Badge
             variant={connected ? "secondary" : "destructive"}

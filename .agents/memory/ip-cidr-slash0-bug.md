@@ -21,3 +21,8 @@ The screenshot tool's browser does NOT retain the session cookie set by `/api/au
 4. Revert the allowlist to `[]` afterwards.
 
 dev-login still works fine for curl/WS testing (needs `-H "X-Forwarded-Proto: https"` for the secure cookie).
+
+# Better: headless chromium for signed-in pages
+
+`chromium --headless=new --no-sandbox --window-size=1400,900 --virtual-time-budget=10000 --screenshot=/tmp/x.png "https://$REPLIT_DEV_DOMAIN/api/auth/dev-login?email=<user>&returnTo=/<path>"` keeps the dev-login cookie across the redirect in one run, so it renders the real signed-in UI (admin, /my-boards, pin toggles). Crop tall shots with `magick in.png -crop WxH+0+Y`.
+**Why:** the Screenshot tool can't hold a session; this avoids touching allowlists.

@@ -13,6 +13,7 @@ import { CompanyLogo } from "@/components/CompanyLogo";
 import { useState, useEffect, useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import { useBackNav } from "@/lib/nav";
+import { boardKey } from "@shared/boards";
 import type { TeamStats, CallData } from "@shared/schema";
 import { aggregateTeamStats, getSlaStatus, getTeamAvgWaitTime, formatWaitTime, slaCardClass } from "@/lib/teamStats";
 
@@ -146,6 +147,7 @@ export default function GroupWallboard({ customerId, groupSlug }: GroupWallboard
         viewToggle={<ViewToggle customerId={customerId} activeView="team" activeSlug={groupSlug} />}
         showBack={showBack}
         onBack={() => goBack(navigate)}
+        boardKey={boardKey({ kind: "group", customerId, groupId: group.id })}
       />
 
       <main className="flex-1 overflow-auto p-4 flex flex-col gap-4">

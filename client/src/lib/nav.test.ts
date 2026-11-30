@@ -35,6 +35,10 @@ const {
   popNavPath,
   getLastNavPath,
   getEntryDepth,
+  isDefaultHomePath,
+  shouldAutoLand,
+  markLanded,
+  resetLanding,
 } = await import("./nav");
 
 beforeEach(() => {
@@ -183,4 +187,28 @@ test("pushNavPath: ignores non-wallboard paths and consecutive duplicates", () =
 
 test("getEntryDepth: -1 when nothing recorded", () => {
   assert.equal(getEntryDepth(), -1);
+});
+
+// ---------- "My boards" landing ----------
+
+test("getUrlDepth: /my-boards is a top-level hub (depth 0)", () => {
+  assert.equal(getUrlDepth("/my-boards"), 0);
+  assert.equal(getUrlDepth("/my-boards/"), 0);
+});
+
+test("isDefaultHomePath: only / and /spoke count as the default home", () => {
+  assert.equal(isDefaultHomePath("/"), true);
+  assert.equal(isDefaultHomePath("/spoke"), true);
+  assert.equal(isDefaultHomePath("/spoke/"), true);
+  assert.equal(isDefaultHomePath("/acme"), false);
+  assert.equal(isDefaultHomePath("/acme/team/t1"), false);
+  assert.equal(isDefaultHomePath("/my-boards"), false);
+});
+
+test("landing: fires once per tab session and re-arms on sign-in", () => {
+  assert.equal(shouldAutoLand(), true);
+  markLanded();
+  assert.equal(shouldAutoLand(), false);
+  resetLanding();
+  assert.equal(shouldAutoLand(), true);
 });

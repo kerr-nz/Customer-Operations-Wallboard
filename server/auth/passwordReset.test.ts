@@ -22,7 +22,10 @@ let server: Server;
 let baseUrl: string;
 let userId: string;
 
+const TEST_CUSTOMER = `boards-test-${Date.now()}`;
+
 async function cleanup() {
+  await db.execute(sql`DELETE FROM customers WHERE id LIKE 'boards-test-%'`);
   await db.execute(
     sql`DELETE FROM password_reset_tokens WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'invite-test-%@example.test')`
   );
@@ -178,4 +181,44 @@ test("malformed and unknown tokens are rejected", async () => {
   const unknown = await postReset(randomBytes(32).toString("hex"), "whatever-pass-1");
   assert.equal(unknown.status, 400);
   assert.equal(unknown.body.code, "invalid_token");
+});
+
+test("reset response sends the user to their board(s), skipping deleted ones", async () => {
+  // No boards → no landing (client falls back to the global wallboard).
+  const none = await postReset(await issueToken("1 hour"), "fourth-fresh-pass");
+  assert.equal(none.status, 200);
+  assert.equal(none.body.landing, null);
+
+  // One board → straight to it.
+  await db.execute(
+    sql`INSERT INTO customers (id, name, active) VALUES (${TEST_CUSTOMER}, 'Boards Test Co', true)`
+  );
+  const g = await db.execute<{ id: number }>(
+    sql`INSERT INTO customer_team_groups (customer_id, name, slug) VALUES (${TEST_CUSTOMER}, 'Support', 'support') RETURNING id`
+  );
+  const groupId = Number((g.rows[0] as any).id);
+  await db.execute(
+    sql`INSERT INTO user_boards (user_id, board_key, kind, customer_id, group_id, position)
+        VALUES (${userId}, ${`group:${TEST_CUSTOMER}:${groupId}`}, 'group', ${TEST_CUSTOMER}, ${groupId}, 0)`
+  );
+  const one = await postReset(await issueToken("1 hour"), "fifth-fresh-pass");
+  assert.equal(one.body.landing, `/${TEST_CUSTOMER}/group/support`);
+
+  // Several boards → the "My boards" page.
+  await db.execute(
+    sql`INSERT INTO user_boards (user_id, board_key, kind, customer_id, position)
+        VALUES (${userId}, ${`customer:${TEST_CUSTOMER}`}, 'customer', ${TEST_CUSTOMER}, 1)`
+  );
+  const many = await postReset(await issueToken("1 hour"), "sixth-fresh-pass");
+  assert.equal(many.body.landing, "/my-boards");
+
+  // Deleting the group removes it from the list → back to a single board.
+  await db.execute(sql`DELETE FROM customer_team_groups WHERE id = ${groupId}`);
+  const afterDelete = await postReset(await issueToken("1 hour"), "seventh-fresh-pass");
+  assert.equal(afterDelete.body.landing, `/${TEST_CUSTOMER}`);
+
+  // A deactivated customer is skipped entirely.
+  await db.execute(sql`UPDATE customers SET active = false WHERE id = ${TEST_CUSTOMER}`);
+  const inactive = await postReset(await issueToken("1 hour"), "eighth-fresh-pass");
+  assert.equal(inactive.body.landing, null);
 });

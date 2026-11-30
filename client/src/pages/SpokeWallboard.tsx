@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
+import { MyBoardsLink } from "@/components/MyBoardsControls";
 
 interface GlobalCallData extends CallData {
   customerId?: string;
@@ -333,6 +334,8 @@ export default function SpokeWallboard() {
               ))}
             </SelectContent>
           </Select>
+
+          <MyBoardsLink />
 
           <LiveClock />
 

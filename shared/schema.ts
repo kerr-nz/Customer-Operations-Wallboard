@@ -1,6 +1,8 @@
 import { z } from "zod";
+import type { BoardInfo } from "./boards";
 
 export * from "./models/auth";
+export * from "./boards";
 
 export interface AuthorizedUser {
   id: string;
@@ -10,6 +12,8 @@ export interface AuthorizedUser {
   hasPassword?: boolean;
   firstName?: string | null;
   lastName?: string | null;
+  // "My boards" landing shortcuts (disabled = customer inactive / team disabled).
+  boards?: (BoardInfo & { disabled?: boolean })[];
 }
 
 export const insertAuthorizedUserSchema = z.object({

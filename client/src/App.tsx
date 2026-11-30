@@ -1,5 +1,5 @@
 import { Switch, Route, useLocation } from "wouter";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -14,9 +14,11 @@ import TeamBoard from "@/pages/TeamBoard";
 import AgentReport from "@/pages/AgentReport";
 import LoginPage from "@/pages/LoginPage";
 import ResetPasswordPage from "@/pages/ResetPasswordPage";
+import MyBoardsPage from "@/pages/MyBoardsPage";
 import { useAuth } from "@/hooks/use-auth";
 import { useWallboardAccess } from "@/hooks/use-wallboard-access";
-import { recordEntryPoint, pushNavPath, getLastNavPath } from "@/lib/nav";
+import { recordEntryPoint, pushNavPath, getLastNavPath, shouldAutoLand, markLanded, isDefaultHomePath } from "@/lib/nav";
+import type { MyBoardsResponse } from "@shared/boards";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -115,11 +117,62 @@ function ProtectedAdmin() {
   );
 }
 
+// On the default home route (/ or /spoke), a signed-in user is sent once per
+// session to their own board (one board) or the "My boards" page (several).
+// Users with no boards, anonymous allowlisted viewers, and later visits in the
+// same session see the global wallboard as usual. Specific board URLs never
+// pass through here, so an explicitly requested page always wins.
+function HomeLanding({ children }: { children: React.ReactNode }) {
+  const { isLoading, isAuthenticated } = useAuth();
+  const [location, setLocation] = useLocation();
+  const [checking, setChecking] = useState(() => isDefaultHomePath(location) && shouldAutoLand());
+
+  useEffect(() => {
+    if (!checking || isLoading) return;
+    if (!isAuthenticated) {
+      setChecking(false);
+      return;
+    }
+    markLanded();
+    let cancelled = false;
+    fetch("/api/me/boards", { credentials: "include" })
+      .then((res) => (res.ok ? (res.json() as Promise<MyBoardsResponse>) : null))
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.landing) {
+          queryClient.setQueryData(["/api/me/boards"], data);
+          setLocation(data.landing, { replace: true });
+        } else {
+          setChecking(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setChecking(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [checking, isLoading, isAuthenticated, setLocation]);
+
+  if (checking) return <AuthLoading />;
+  return <>{children}</>;
+}
+
 function ProtectedSpoke() {
   return (
     <RequireWallboardView probePath="/api/access/global">
-      <SpokeWallboard />
+      <HomeLanding>
+        <SpokeWallboard />
+      </HomeLanding>
     </RequireWallboardView>
+  );
+}
+
+function ProtectedMyBoards() {
+  return (
+    <RequireLogin>
+      <MyBoardsPage />
+    </RequireLogin>
   );
 }
 
@@ -147,6 +200,7 @@ function Router() {
           <ResetPasswordPage mode="invite" />
         </Route>
         <Route path="/spoke" component={ProtectedSpoke} />
+        <Route path="/my-boards" component={ProtectedMyBoards} />
         <Route path="/:customerId/teams">
           {(params) => (
             <RequireWallboardView probePath={`/api/access/customer/${(params as { customerId: string }).customerId}`}>

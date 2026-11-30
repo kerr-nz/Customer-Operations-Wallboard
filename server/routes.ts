@@ -66,6 +66,14 @@ import {
   purgeOldData,
 } from "./agentAnalytics/store";
 import { registerAgentAnalyticsRoutes } from "./agentAnalytics/routes";
+import {
+  USER_BOARDS_SCHEMA,
+  getBoardsForUsers,
+  listSelectableBoards,
+  registerMyBoardsRoutes,
+  setUserBoards,
+  validateBoardKeys,
+} from "./userBoards";
 
 const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -375,6 +383,9 @@ export async function registerRoutes(
   // Agent performance reports: tables (mirrored in bootstrapSchema.ts),
   // settings cache and recorder uptime heartbeat.
   await initAgentAnalytics(pool);
+
+  // Per-user "My boards" landing shortcuts (mirrored in bootstrapSchema.ts).
+  for (const stmt of USER_BOARDS_SCHEMA) await pool.query(stmt);
 
   await pool.query("UPDATE customer_teams SET sla_answer_seconds = 15 WHERE sla_answer_seconds IS NULL");
 
@@ -1332,6 +1343,9 @@ export async function registerRoutes(
     res.json({ callId, teamId, rolloverTeamId, outOfOrder, status: "simulated", timeline });
   });
 
+  // --- "My boards": signed-in user's own landing shortcuts ---
+  registerMyBoardsRoutes(app, isAuthenticated);
+
   // --- Auth check endpoint (for frontend to check user's authorization level) ---
   app.get("/api/auth/me", isAuthenticated, async (req: any, res) => {
     const email = req.user?.claims?.email;
@@ -1378,7 +1392,25 @@ export async function registerRoutes(
       lastName: row.last_name,
       hasPassword: row.has_password,
     }));
-    res.json(users);
+    const boardsByUser = await getBoardsForUsers(users.map((u) => u.id));
+    res.json(users.map((u) => ({ ...u, boards: boardsByUser.get(u.id) ?? [] })));
+  });
+
+  // Every board an admin can assign to a user's "My boards" list.
+  app.get("/api/admin/boards", isAuthenticated, isAuthorizedAdmin, async (_req, res) => {
+    res.json(await listSelectableBoards());
+  });
+
+  // Replace a user's "My boards" list (landing shortcuts — not access control).
+  app.put("/api/admin/users/:userId/boards", isAuthenticated, isAuthorizedAdmin, async (req, res) => {
+    const userId = String(req.params.userId);
+    const exists = await pool.query("SELECT 1 FROM users WHERE id = $1", [userId]);
+    if (exists.rows.length === 0) return res.status(404).json({ error: "User not found" });
+    const v = await validateBoardKeys(req.body?.boards);
+    if (!v.ok) return res.status(400).json({ error: v.error });
+    await setUserBoards(userId, v.refs);
+    const boards = (await getBoardsForUsers([userId])).get(userId) ?? [];
+    res.json({ boards });
   });
 
   app.post("/api/admin/users", isAuthenticated, isAuthorizedAdmin, async (req: any, res) => {
@@ -1392,6 +1424,15 @@ export async function registerRoutes(
     const first = role === "admin" && firstName ? firstName : null;
     const last = role === "admin" && lastName ? lastName : null;
 
+    // Optional "My boards" assignment — validate before creating the user so a
+    // bad board key never leaves a half-configured account behind.
+    let boardRefs: import("@shared/boards").BoardRef[] = [];
+    if (req.body?.boards !== undefined) {
+      const v = await validateBoardKeys(req.body.boards);
+      if (!v.ok) return res.status(400).json({ error: v.error });
+      boardRefs = v.refs;
+    }
+
     try {
       // Add the user with no password — they set one on their first sign-in.
       const result = await pool.query(
@@ -1399,6 +1440,10 @@ export async function registerRoutes(
         [email.toLowerCase(), role, first, last]
       );
       const row = result.rows[0];
+      if (boardRefs.length > 0) {
+        await setUserBoards(row.id, boardRefs);
+      }
+      const assignedBoards = (await getBoardsForUsers([row.id])).get(row.id) ?? [];
 
       // Optionally send an invite email. The user is already created — a
       // failed email must never undo that, so failures become a warning.
@@ -1414,6 +1459,7 @@ export async function registerRoutes(
             email: row.email,
             role: row.role,
             invitedBy,
+            boardNames: assignedBoards.filter((b) => !b.disabled).map((b) => b.name),
           });
           inviteEmailSent = true;
         } catch (emailErr: any) {
@@ -1430,6 +1476,7 @@ export async function registerRoutes(
         firstName: row.first_name,
         lastName: row.last_name,
         hasPassword: false,
+        boards: assignedBoards,
         inviteEmailSent,
         ...(inviteEmailError ? { inviteEmailError } : {}),
       });

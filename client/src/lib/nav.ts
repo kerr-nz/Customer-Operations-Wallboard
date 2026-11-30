@@ -4,7 +4,9 @@ const NON_WALLBOARD_PATHS = new Set(["/admin", "/reset-password", "/login"]);
 
 export function getUrlDepth(path: string): number {
   const normalized = path.length > 1 ? path.replace(/\/+$/, "") : path;
-  if (normalized === "/" || normalized === "/spoke") return 0;
+  // "My boards" is a top-level hub like the global wallboard, so boards opened
+  // from it get a Back button that returns to it.
+  if (normalized === "/" || normalized === "/spoke" || normalized === "/my-boards") return 0;
   if (NON_WALLBOARD_PATHS.has(normalized)) return -1;
   if (/^\/[^/]+\/group\/[^/]+\/agents\/?$/.test(path)) return 3;
   if (/^\/[^/]+\/(team|group)\/[^/]+\/?$/.test(path)) return 2;
@@ -87,4 +89,35 @@ export function useBackNav(): {
   };
 
   return { backPath, showBack, goBack };
+}
+
+// --- "My boards" landing ---
+// A signed-in user opening the default home route (/ or /spoke) is sent to
+// their own board(s) once per browser-tab session; after that, / and /spoke
+// show the global wallboard as usual. Signing in again re-arms the landing.
+const LANDED_KEY = "my_boards_landed";
+
+export function isDefaultHomePath(path: string): boolean {
+  const normalized = path.length > 1 ? path.replace(/\/+$/, "") : path;
+  return normalized === "/" || normalized === "/spoke";
+}
+
+export function shouldAutoLand(): boolean {
+  try {
+    return sessionStorage.getItem(LANDED_KEY) !== "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markLanded(): void {
+  try {
+    sessionStorage.setItem(LANDED_KEY, "1");
+  } catch {}
+}
+
+export function resetLanding(): void {
+  try {
+    sessionStorage.removeItem(LANDED_KEY);
+  } catch {}
 }

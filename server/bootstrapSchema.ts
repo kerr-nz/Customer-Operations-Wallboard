@@ -13,6 +13,7 @@
 
 import pg from "pg";
 import { AGENT_ANALYTICS_SCHEMA } from "./agentAnalytics/schema";
+import { USER_BOARDS_SCHEMA } from "./userBoards";
 
 const SCHEMA_STATEMENTS: string[] = [
   // Session storage (connect-pg-simple has createTableIfMissing: false).
@@ -160,6 +161,9 @@ const SCHEMA_STATEMENTS: string[] = [
 
   // Agent performance reports (status log, daily summaries, roster, reasons).
   ...AGENT_ANALYTICS_SCHEMA,
+
+  // Per-user "My boards" landing shortcuts (after users/customers/teams/groups).
+  ...USER_BOARDS_SCHEMA,
 ];
 
 export async function ensureSchema(): Promise<void> {

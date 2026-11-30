@@ -10,6 +10,7 @@ import { db } from "../db";
 import { users, type User } from "@shared/models/auth";
 import { eq, sql } from "drizzle-orm";
 import { sendEmail } from "../resendMail";
+import { getMyBoards } from "../userBoards";
 
 const scrypt = promisify(_scrypt);
 
@@ -83,9 +84,11 @@ function buildInviteEmailHtml(
   companyName: string,
   inviteUrl: string,
   invitedBy: string,
-  roleLabel: string
+  roleLabel: string,
+  boardNames: string[] = []
 ): string {
   const safeName = escapeHtml(companyName);
+  const boardsHtml = buildInviteBoardsHtml(boardNames);
   const safeInviter = escapeHtml(invitedBy);
   const safeRole = escapeHtml(roleLabel);
   return `<!DOCTYPE html>
@@ -105,6 +108,7 @@ function buildInviteEmailHtml(
             <td style="padding:28px 32px;">
               <h1 style="margin:0 0 16px 0;font-size:18px;color:#f9fafb;">You've been invited</h1>
               <p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;color:#d1d5db;">${safeInviter} has invited you to the ${safeName} wallboard as a <strong style="color:#f9fafb;">${safeRole}</strong>. Click the button below to accept the invite and set a password for your account.</p>
+              ${boardsHtml}
               <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 20px 0;">
                 <tr>
                   <td style="border-radius:8px;background-color:#22d3ee;">
@@ -130,6 +134,23 @@ function buildInviteEmailHtml(
 </html>`;
 }
 
+// "You've been set up with: Sales Team, Support Group" — shared by the invite
+// email (and reusable by any future resend-invite email). Empty when the user
+// has no boards assigned.
+export function formatBoardListText(boardNames: string[]): string {
+  if (boardNames.length === 0) return "";
+  return `You've been set up with: ${boardNames.join(", ")}. After you set your password you'll be taken straight there.`;
+}
+
+export function buildInviteBoardsHtml(boardNames: string[]): string {
+  if (boardNames.length === 0) return "";
+  const items = boardNames
+    .map((n) => `<li style="margin:0 0 4px 0;">${escapeHtml(n)}</li>`)
+    .join("");
+  return `<p style="margin:0 0 8px 0;font-size:14px;line-height:1.6;color:#d1d5db;">You've been set up with:</p>
+              <ul style="margin:0 0 20px 0;padding-left:20px;font-size:14px;line-height:1.6;color:#f9fafb;">${items}</ul>`;
+}
+
 // Creates a single-use invite token (7-day expiry, same token table as password
 // resets) and emails the new user an "Accept invite" link. Throws on failure —
 // callers must not let a failed email undo the user creation.
@@ -138,8 +159,11 @@ export async function sendInviteEmail(options: {
   email: string;
   role: string;
   invitedBy: string;
+  // Display names of the user's assigned boards ("My boards"), if any.
+  boardNames?: string[];
 }): Promise<void> {
   const { userId, email, role, invitedBy } = options;
+  const boardNames = options.boardNames ?? [];
 
   const baseUrl = getTrustedBaseUrl();
   if (!baseUrl) {
@@ -161,8 +185,8 @@ export async function sendInviteEmail(options: {
   await sendEmail({
     to: email,
     subject: `${companyName} — You've been invited to the wallboard`,
-    text: `${invitedBy} has invited you to the ${companyName} wallboard as a ${roleLabel}.\n\nOpen this link to accept the invite and set a password for your account (valid for 7 days):\n${inviteUrl}\n\nIf you weren't expecting this invitation, you can safely ignore this email.\n\n— ${companyName}`,
-    html: buildInviteEmailHtml(companyName, inviteUrl, invitedBy, roleLabel),
+    text: `${invitedBy} has invited you to the ${companyName} wallboard as a ${roleLabel}.\n\n${boardNames.length ? formatBoardListText(boardNames) + "\n\n" : ""}Open this link to accept the invite and set a password for your account (valid for 7 days):\n${inviteUrl}\n\nIf you weren't expecting this invitation, you can safely ignore this email.\n\n— ${companyName}`,
+    html: buildInviteEmailHtml(companyName, inviteUrl, invitedBy, roleLabel, boardNames),
   });
   console.log(`[auth] Invite email sent to user ${userId}`);
 }
@@ -428,7 +452,16 @@ export async function setupAuth(app: Express) {
         sql`DELETE FROM sessions WHERE sess->'passport'->'user'->'claims'->>'sub' = ${userId}`
       );
 
-      return res.json({ ok: true });
+      // Where the user should go next: their own board(s) rather than always
+      // the global wallboard. Never let a lookup failure break the reset.
+      let landing: string | null = null;
+      try {
+        landing = (await getMyBoards(userId)).landing;
+      } catch (landingErr) {
+        console.error("[auth] Failed to resolve landing after password reset:", landingErr);
+      }
+
+      return res.json({ ok: true, landing });
     } catch (err) {
       console.error("[auth] Password reset error:", err);
       return res.status(500).json({ message: "Something went wrong. Please try again." });

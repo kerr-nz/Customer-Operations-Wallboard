@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Loader2 } from "lucide-react";
 import { useCompanyName } from "@/hooks/useCompanyName";
 import { CompanyLogo } from "@/components/CompanyLogo";
+import { resetLanding } from "@/lib/nav";
 
 export default function LoginPage() {
   const { companyName, logoUrl } = useCompanyName();
@@ -43,6 +44,9 @@ export default function LoginPage() {
       // The login page renders in place of the originally requested route, so
       // the current path is the page the user wanted. Reload it; the route
       // guards then route by role (e.g. a viewer landing on /admin → /spoke).
+      // A specific board URL wins; the default home (/ or /spoke) sends the
+      // user to their own board(s) — re-arm that landing for this sign-in.
+      resetLanding();
       const returnTo = window.location.pathname + window.location.search;
       window.location.href = returnTo || "/";
     } catch {

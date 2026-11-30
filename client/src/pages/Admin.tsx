@@ -37,7 +37,10 @@ import {
   Link2,
   KeyRound,
   Check,
+  Star,
 } from "lucide-react";
+import { BoardMultiSelect } from "@/components/admin/BoardMultiSelect";
+import type { BoardInfo } from "@shared/boards";
 import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -1249,7 +1252,25 @@ function UserManagement() {
   const [editFirstName, setEditFirstName] = useState("");
   const [editLastName, setEditLastName] = useState("");
   const [savingName, setSavingName] = useState(false);
+  // "My boards" landing shortcuts (not access control).
+  const [boardOptions, setBoardOptions] = useState<BoardInfo[]>([]);
+  const [newBoards, setNewBoards] = useState<string[]>([]);
+  const [boardsUser, setBoardsUser] = useState<AuthorizedUser | null>(null);
+  const [editBoards, setEditBoards] = useState<string[]>([]);
+  const [savingBoards, setSavingBoards] = useState(false);
   const { toast } = useToast();
+
+  const fetchBoardOptions = async () => {
+    try {
+      const res = await fetch("/api/admin/boards", { credentials: "include" });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) setBoardOptions(data);
+      }
+    } catch {
+      // ignore — the picker just shows no options
+    }
+  };
 
   const fetchUsers = async () => {
     setLoading(true);
@@ -1270,7 +1291,40 @@ function UserManagement() {
 
   useEffect(() => {
     fetchUsers();
+    fetchBoardOptions();
   }, []);
+
+  const openEditBoards = (u: AuthorizedUser) => {
+    fetchBoardOptions();
+    setBoardsUser(u);
+    setEditBoards((u.boards ?? []).map((b) => b.key));
+  };
+
+  const handleSaveBoards = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!boardsUser) return;
+    setSavingBoards(true);
+    try {
+      const res = await fetch(`/api/admin/users/${boardsUser.id}/boards`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ boards: editBoards }),
+        credentials: "include",
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast({ title: errorText(data.error, "Failed to update boards"), variant: "destructive" });
+        return;
+      }
+      toast({ title: "Boards updated" });
+      setBoardsUser(null);
+      fetchUsers();
+    } catch {
+      toast({ title: "Failed to update boards", variant: "destructive" });
+    } finally {
+      setSavingBoards(false);
+    }
+  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1283,6 +1337,7 @@ function UserManagement() {
           email: newEmail,
           role: newRole,
           sendInvite,
+          boards: newBoards,
           ...(newRole === "admin" ? { firstName: newFirstName.trim(), lastName: newLastName.trim() } : {}),
         }),
         credentials: "include",
@@ -1313,6 +1368,7 @@ function UserManagement() {
       setNewFirstName("");
       setNewLastName("");
       setSendInvite(true);
+      setNewBoards([]);
       setShowAddForm(false);
       fetchUsers();
     } catch {
@@ -1419,7 +1475,7 @@ function UserManagement() {
           </p>
         </div>
         {!showAddForm && (
-          <Button onClick={() => setShowAddForm(true)} data-testid="button-add-user">
+          <Button onClick={() => { fetchBoardOptions(); setShowAddForm(true); }} data-testid="button-add-user">
             <UserPlus className="w-4 h-4 mr-1" />
             Add User
           </Button>
@@ -1462,9 +1518,9 @@ function UserManagement() {
                 data-testid="select-user-role"
               >
                 <option value="admin">Admin - Can manage customers and users</option>
-                <option value="viewer">Viewer - Can view the global wallboard</option>
+                <option value="viewer">Viewer - Can view all wallboards</option>
               </select>
-              <p className="text-xs text-muted-foreground">Admins can add customers and manage users. Viewers can only see the global wallboard.</p>
+              <p className="text-xs text-muted-foreground">Admins can add customers and manage users. Viewers can view every wallboard but can't change settings.</p>
             </div>
             {newRole === "admin" && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1493,6 +1549,18 @@ function UserManagement() {
                 <p className="text-xs text-muted-foreground sm:col-span-2">Shown as the inviter's name in invite emails they send.</p>
               </div>
             )}
+            <div className="flex flex-col gap-1.5">
+              <Label>Boards (optional)</Label>
+              <p className="text-xs text-muted-foreground">
+                The boards this person uses most. They'll be taken straight there after signing in, and the invite email lists them. They can still open every other board.
+              </p>
+              <BoardMultiSelect
+                options={boardOptions}
+                value={newBoards}
+                onChange={setNewBoards}
+                idPrefix="new-user-boards"
+              />
+            </div>
             <div className="flex items-start gap-2">
               <Checkbox
                 id="send-invite-email"
@@ -1547,6 +1615,19 @@ function UserManagement() {
                     </Badge>
                   )}
                 </div>
+                <div className="basis-full order-last text-xs text-muted-foreground flex items-center gap-1.5 min-w-0" data-testid={`text-user-boards-${u.id}`}>
+                  <Star className="w-3 h-3 shrink-0" />
+                  <span className="truncate">
+                    {u.boards && u.boards.length > 0
+                      ? (() => {
+                          const names = u.boards.map((b) => (b.disabled ? `${b.name} (disabled)` : b.name));
+                          return names.length > 3
+                            ? `${names.slice(0, 3).join(", ")} +${names.length - 3} more`
+                            : names.join(", ");
+                        })()
+                      : "No boards — lands on the company wallboard"}
+                  </span>
+                </div>
                 <div className="flex items-center gap-1">
                   <select
                     value={u.role}
@@ -1557,6 +1638,15 @@ function UserManagement() {
                     <option value="admin">Admin</option>
                     <option value="viewer">Viewer</option>
                   </select>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    title="Edit boards"
+                    onClick={() => openEditBoards(u)}
+                    data-testid={`button-edit-boards-${u.id}`}
+                  >
+                    <Star className="w-4 h-4" />
+                  </Button>
                   {u.role === "admin" && (
                     <Button
                       size="icon"
@@ -1626,6 +1716,29 @@ function UserManagement() {
             </div>
             <Button type="submit" disabled={savingName} data-testid="button-save-name">
               {savingName ? "Saving..." : "Save"}
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!boardsUser} onOpenChange={(open) => { if (!open) setBoardsUser(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Boards</DialogTitle>
+            <DialogDescription>
+              {boardsUser?.email} — taken straight to these boards after signing in. They can still open every other board.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveBoards} className="flex flex-col gap-4">
+            <BoardMultiSelect
+              options={boardOptions}
+              value={editBoards}
+              onChange={setEditBoards}
+              extraSelected={boardsUser?.boards ?? []}
+              idPrefix="edit-user-boards"
+            />
+            <Button type="submit" disabled={savingBoards} data-testid="button-save-boards">
+              {savingBoards ? "Saving..." : "Save boards"}
             </Button>
           </form>
         </DialogContent>
