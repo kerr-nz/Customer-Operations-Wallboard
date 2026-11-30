@@ -259,7 +259,7 @@ export default function Admin() {
                 <div className="flex items-start gap-2">
                   <Eye className="w-4 h-4 mt-0.5 text-sky-500 shrink-0" />
                   <div className="text-xs text-muted-foreground">
-                    <span className="font-medium text-foreground">Live-only caller identity:</span> Caller names, phone numbers, and agent names are shown on live dashboards only. None of this information is persisted to the database — only aggregated daily stats and city/country labels are stored.
+                    <span className="font-medium text-foreground">What we store:</span> Caller names and phone numbers are shown on live dashboards. So the recent-calls ticker survives a restart, the last 30 completed calls per team (including caller name and number) are saved temporarily and deleted at the start of each new business day — no longer-term call history is kept. For agent reporting we store each agent's name and internal Spoke agent ID, plus their status history; within reporting, the agent name is the only personal information stored. Everything else is aggregated daily stats and city/country labels.
                   </div>
                 </div>
               </Card>

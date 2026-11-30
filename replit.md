@@ -11,7 +11,7 @@ Multi-tenant real-time call activity dashboard platform for Spoke Phone, serving
 - **Data**: Individual calls are in-memory only (live ticker, capped at 100 most recent per tenant). Daily aggregate stats are persisted to PostgreSQL per customer. Stats load from DB on startup. Resets at midnight via node-cron.
 - **Map**: MapLibre GL JS with CARTO dark-matter tiles (lazy-loaded, fallback for no-WebGL environments)
 - **Theme**: Dark mode by default, light mode toggle available
-- **Privacy**: Caller identity (contact name, phone number, agent name) is shown on live dashboards only and is never persisted. Only aggregated daily stats and city/country labels are stored.
+- **Privacy**: Caller identity (contact name, phone number) is shown on live dashboards. The only place it is persisted is the recent-calls ticker snapshot (`team_recent_calls`, last 30 completed calls per team), which is deleted at the start of each new business day; no longer-term call history is kept. For agent reporting, each agent's name and internal Spoke agent ID are stored along with their status history (within reporting, agent name is the only personal information stored). User accounts separately store login name and email. Everything else is aggregated daily stats and city/country labels.
 
 ## Key Features
 - Multi-tenant architecture with per-customer data isolation
