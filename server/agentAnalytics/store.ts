@@ -66,6 +66,14 @@ async function loadSettings() {
   rapidToggleSeconds = Number.isFinite(n) && n > 0 ? n : DEFAULT_RAPID_TOGGLE_SECONDS;
 }
 
+// Clear the "stored" markers for days still inside the change-log window so
+// the summary job rebuilds them (older days have no log to recompute from).
+// One extra day covers customers whose local date is behind UTC; the summary
+// job only revisits days inside each customer's own local window.
+async function invalidateLogWindowSummaries() {
+  await pool.query("DELETE FROM agent_summary_runs WHERE date >= $1", [addDays(new Date().toISOString().slice(0, 10), -(LOG_RETENTION_DAYS + 1))]);
+}
+
 export async function setRapidToggleSeconds(n: number) {
   await pool.query(
     "INSERT INTO app_settings (key, value) VALUES ('agent_rapid_toggle_seconds', $1) ON CONFLICT (key) DO UPDATE SET value = $1",
@@ -73,7 +81,22 @@ export async function setRapidToggleSeconds(n: number) {
   );
   rapidToggleSeconds = n;
   // Rapid-toggle counts in stored summaries change: recompute the log window.
-  await pool.query("DELETE FROM agent_summary_runs WHERE date >= $1", [addDays(new Date().toISOString().slice(0, 10), -LOG_RETENTION_DAYS)]);
+  await invalidateLogWindowSummaries();
+}
+
+// Bump when the rapid-toggle rule changes so stored days inside the log window
+// are recomputed once (not on every boot). v2: Busy (agent-set) excursions count.
+const RAPID_TOGGLE_RULE_VERSION = "2";
+
+async function applyRapidToggleRuleVersion() {
+  const r = await pool.query("SELECT value FROM app_settings WHERE key = 'agent_rapid_toggle_rule_version'");
+  if (r.rows[0]?.value === RAPID_TOGGLE_RULE_VERSION) return;
+  await invalidateLogWindowSummaries();
+  // Delete + insert rather than ON CONFLICT: on older databases the unique
+  // index on app_settings.key is created later in startup.
+  await pool.query("DELETE FROM app_settings WHERE key = 'agent_rapid_toggle_rule_version'");
+  await pool.query("INSERT INTO app_settings (key, value) VALUES ('agent_rapid_toggle_rule_version', $1)", [RAPID_TOGGLE_RULE_VERSION]);
+  console.log("[agent-analytics] rapid-toggle rule updated; recomputing stored days in the log window");
 }
 
 async function loadSourceOverrides(customerId?: string) {
@@ -103,6 +126,7 @@ export async function initAgentAnalytics(p: pg.Pool) {
   pool = p;
   for (const stmt of AGENT_ANALYTICS_SCHEMA) await pool.query(stmt);
   await loadSettings();
+  await applyRapidToggleRuleVersion();
   await loadSourceOverrides();
   const r = await pool.query("INSERT INTO agent_recorder_uptime (started_at, last_seen) VALUES (now(), now()) RETURNING id");
   uptimeId = r.rows[0].id;
@@ -316,9 +340,15 @@ export async function computeDayLive(customerId: string, tz: string, userIds: st
       `SELECT * FROM agent_status_log WHERE customer_id = $1 AND user_id = ANY($2) AND status_at >= $3 AND status_at < $4 ORDER BY status_at, received_at`,
       [customerId, userIds, new Date(dayStart), new Date(dayEnd)],
     ),
+    // Rows before midnight: the carried-over status plus enough history for a
+    // rapid toggle that started before midnight (every row inside the window,
+    // and the last row before it as the Available anchor).
     pool.query(
-      `SELECT DISTINCT ON (user_id) * FROM agent_status_log WHERE customer_id = $1 AND user_id = ANY($2) AND status_at < $3 ORDER BY user_id, status_at DESC, received_at DESC`,
-      [customerId, userIds, new Date(dayStart)],
+      `SELECT * FROM agent_status_log WHERE customer_id = $1 AND user_id = ANY($2) AND status_at < $3 AND status_at >= $4
+       UNION ALL
+       (SELECT DISTINCT ON (user_id) * FROM agent_status_log WHERE customer_id = $1 AND user_id = ANY($2) AND status_at < $4 ORDER BY user_id, status_at DESC, received_at DESC)
+       ORDER BY status_at, received_at`,
+      [customerId, userIds, new Date(dayStart), new Date(dayStart - rapidToggleSeconds * 1000)],
     ),
     pool.query(
       `SELECT user_id, count(*)::int AS n FROM agent_missed_offers WHERE customer_id = $1 AND user_id = ANY($2) AND offered_at >= $3 AND offered_at < $4 GROUP BY user_id`,
@@ -328,7 +358,13 @@ export async function computeDayLive(customerId: string, tz: string, userIds: st
   ]);
 
   const byUser = new Map<string, { name: string | null; rows: StatusRow[] }>();
-  for (const x of prior.rows) byUser.set(x.user_id, { name: x.display_name, rows: [rowToStatus(x)] });
+  for (const x of prior.rows) {
+    const u = byUser.get(x.user_id);
+    if (u) {
+      u.rows.push(rowToStatus(x));
+      if (x.display_name) u.name = x.display_name;
+    } else byUser.set(x.user_id, { name: x.display_name, rows: [rowToStatus(x)] });
+  }
   for (const x of inDay.rows) {
     let u = byUser.get(x.user_id);
     if (!u) byUser.set(x.user_id, (u = { name: null, rows: [] }));

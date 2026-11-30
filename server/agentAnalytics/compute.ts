@@ -77,6 +77,22 @@ function carveNoData(segments: TimelineSegment[], start: number, end: number): T
   return out;
 }
 
+// Rapid toggle: the agent left Available (or ringing) for one or more
+// Busy/Offline rows, every one of them set by the agent, and the row at
+// `returnIdx` brings them back to Available. Returns when they left Available,
+// or null if the excursion doesn't qualify (a system-set or snapshot step, or
+// no Available row before it).
+function excursionStart(rows: StatusRow[], returnIdx: number, sourceOf: DayInput["sourceOf"]): number | null {
+  let left: number | null = null;
+  for (let j = returnIdx - 1; j >= 0; j--) {
+    const p = rows[j];
+    if (p.status === "available" || p.status === "ringing") return left;
+    if (p.snapshot || sourceOf(p.status, p.reasonCode) !== "agent") return null;
+    left = p.statusAt;
+  }
+  return null;
+}
+
 export function computeDay(input: DayInput): DayResult {
   const { dayStart, now, rows, gaps, sourceOf, rapidToggleSeconds } = input;
   const end = Math.min(input.dayEnd, Math.max(now, dayStart));
@@ -149,15 +165,12 @@ export function computeDay(input: DayInput): DayResult {
     const status = r.status === "ringing" ? "available" : r.status;
     const source = sourceOf(r.status, r.reasonCode);
     let rapid = false;
-    const prev = rows[i - 1];
-    if (
-      prev && !r.snapshot && !prev.snapshot &&
-      prev.status === "offline" && r.status === "available" &&
-      sourceOf("offline", prev.reasonCode) === "agent" && source === "agent" &&
-      r.statusAt - prev.statusAt <= rapidToggleSeconds * 1000
-    ) {
-      rapid = true;
-      rapidToggles++;
+    if (!r.snapshot && r.status === "available" && source === "agent") {
+      const left = excursionStart(rows, i, sourceOf);
+      if (left !== null && r.statusAt - left <= rapidToggleSeconds * 1000) {
+        rapid = true;
+        rapidToggles++;
+      }
     }
     if (!r.snapshot) {
       changes++;

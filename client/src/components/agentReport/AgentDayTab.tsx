@@ -240,7 +240,7 @@ function Timeline({ data, busyOrder }: { data: DayResponse; busyOrder: string[] 
       </div>
       {rapid.length > 0 && (
         <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
-          <Zap className="w-3 h-3 text-rose-400" /> Rapid toggle: agent went Offline and back to Available within {data.rapidToggleSeconds}s
+          <Zap className="w-3 h-3 text-rose-400" /> Rapid toggle: agent went from Available to Offline or Busy and back to Available within {data.rapidToggleSeconds}s
         </p>
       )}
     </div>
@@ -291,7 +291,7 @@ function ChangeLog({ rows, tz, busyOrder, rapidSeconds }: { rows: LogRow[]; tz: 
                 <td className="px-3 py-2"><SourceBadge source={r.source} /></td>
                 <td className="px-3 py-2 text-xs">
                   {r.rapidToggle && (
-                    <span className="inline-flex items-center gap-1 text-rose-400" title={`Back to Available within ${rapidSeconds}s of going Offline`}>
+                    <span className="inline-flex items-center gap-1 text-rose-400" title={`Back to Available within ${rapidSeconds}s of going Offline or Busy`}>
                       <Zap className="w-3 h-3" /> Rapid toggle
                     </span>
                   )}

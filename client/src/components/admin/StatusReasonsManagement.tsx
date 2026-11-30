@@ -124,7 +124,7 @@ export function AgentReportSettings() {
       <Card className="p-4 flex flex-col gap-1.5">
         <Label htmlFor="rapid-seconds" className="text-sm">Rapid toggle window</Label>
         <p className="text-xs text-muted-foreground">
-          Counts an agent going Offline and back to Available within this many seconds (5–600). Only changes set by the Agent count. Applies to all customers.
+          Counts an agent going from Available to an Offline or Busy state and back to Available within this many seconds (5–600). Only changes set by the Agent count. Applies to all customers.
         </p>
         <div className="flex items-center gap-2">
           <Input

@@ -73,7 +73,7 @@ test("downtime recovered by retried events is not carved out", () => {
   assert.equal(r.summary.busy, 90 * 60);
 });
 
-test("rapid toggles count only agent-set offline→available within the window", () => {
+test("rapid toggles count agent-set offline→available within the window", () => {
   const r = run([
     row(start + 8 * H, "available"),
     row(start + 9 * H, "offline"),
@@ -86,6 +86,70 @@ test("rapid toggles count only agent-set offline→available within the window",
   assert.equal(r.summary.rapidToggles, 1);
   assert.equal(r.log.filter((l) => l.rapidToggle).length, 1);
   assert.equal(r.log.find((l) => l.rapidToggle)!.statusAt, start + 9 * H + 30_000);
+});
+
+test("agent-picked Busy reason and back to Available is a rapid toggle", () => {
+  const r = run([
+    row(start + 8 * H, "available"),
+    row(start + 9 * H, "busy", "lunch"),
+    row(start + 9 * H + 20_000, "available"), // rapid
+    row(start + 10 * H, "ringing"),
+    row(start + 10 * H + 5_000, "busy", "meeting"), // starts from ringing (counts as Available)
+    row(start + 10 * H + 40_000, "available"), // rapid
+  ]);
+  assert.equal(r.summary.rapidToggles, 2);
+  assert.deepEqual(r.log.filter((l) => l.rapidToggle).map((l) => l.statusAt), [start + 9 * H + 20_000, start + 10 * H + 40_000]);
+});
+
+test("system-set Busy states (on a call, wrap-up) are never rapid toggles", () => {
+  const r = run([
+    row(start + 8 * H, "available"),
+    row(start + 9 * H, "busy", "busyOnACall"),
+    row(start + 9 * H + 20_000, "available"),
+    row(start + 10 * H, "busy", "wrapUp"),
+    row(start + 10 * H + 10_000, "available"),
+  ]);
+  assert.equal(r.summary.rapidToggles, 0);
+});
+
+test("a reason an admin marked System is not a rapid toggle", () => {
+  const rows = [row(start + 8 * H, "available"), row(start + 9 * H, "busy", "training"), row(start + 9 * H + 10_000, "available")];
+  const base = {
+    userId: "u1", displayName: "Sarah", date: day, dayStart: start, dayEnd: end, now: end + H,
+    gaps: [], rapidToggleSeconds: 60, missedOffers: 0,
+  };
+  const marked = computeDay({ ...base, rows, sourceOf: (_s, c) => (c === "training" ? "system" : defaultReasonSource(c)) });
+  assert.equal(marked.summary.rapidToggles, 0);
+  const unmarked = computeDay({ ...base, rows, sourceOf: (_s, c) => defaultReasonSource(c) });
+  assert.equal(unmarked.summary.rapidToggles, 1);
+});
+
+test("chained agent-set excursion is timed from leaving Available", () => {
+  const r = run([
+    row(start + 8 * H, "available"),
+    row(start + 9 * H, "busy", "lunch"),
+    row(start + 9 * H + 20_000, "offline"),
+    row(start + 9 * H + 50_000, "available"), // 50s after leaving Available → rapid
+    row(start + 10 * H, "busy", "lunch"),
+    row(start + 10 * H + 40_000, "offline"),
+    row(start + 10 * H + 70_000, "available"), // only 30s offline but 70s since leaving Available → not rapid
+    row(start + 11 * H, "busy", "lunch"),
+    row(start + 11 * H + 5_000, "busy", "busyOnACall"),
+    row(start + 11 * H + 20_000, "available"), // system step in the chain → not rapid
+  ]);
+  assert.equal(r.summary.rapidToggles, 1);
+  assert.equal(r.log.find((l) => l.rapidToggle)!.statusAt, start + 9 * H + 50_000);
+});
+
+test("an excursion that didn't start from Available is not a rapid toggle", () => {
+  const r = run([
+    row(start + 8 * H, "offline", "offlineHours"),
+    row(start + 9 * H, "busy", "lunch"),
+    row(start + 9 * H + 20_000, "available"), // came from after-hours, not Available
+  ]);
+  assert.equal(r.summary.rapidToggles, 0);
+  const first = run([row(start + 9 * H, "busy", "lunch"), row(start + 9 * H + 20_000, "available")]);
+  assert.equal(first.summary.rapidToggles, 0); // no earlier Available row known
 });
 
 test("snapshots are time but not changes; today stops at now", () => {
@@ -107,4 +171,30 @@ test("reason extraction falls back to notAvailableRule", () => {
   assert.deepEqual(extractReason({ notAvailableRule: "busyOnACall", notAvailableReason: "On another call" }), { code: "busyOnACall", label: "On another call" });
   assert.deepEqual(extractReason({}, { code: "lunch", label: "Lunch" }), { code: "lunch", label: "Lunch" });
   assert.deepEqual(extractReason({}), { code: null, label: null });
+});
+
+test("rapid toggles that start before midnight count on the day the agent returns", () => {
+  const busy = run([
+    row(start - 60_000, "available"),
+    row(start - 10_000, "busy", "lunch"),
+    row(start + 10_000, "available"), // 20s excursion across midnight → rapid
+  ]);
+  assert.equal(busy.summary.rapidToggles, 1);
+  assert.equal(busy.log.length, 1); // pre-midnight rows aren't logged for this day
+  assert.equal(busy.summary.changes, 1);
+  assert.equal(busy.summary.busy, 10); // busy carried past midnight until the return
+  const offline = run([
+    row(start - 2 * H, "available"),
+    row(start - 30_000, "offline"),
+    row(start + 20_000, "available"), // 50s → rapid
+  ]);
+  assert.equal(offline.summary.rapidToggles, 1);
+  assert.equal(offline.summary.offline, 20);
+  const slow = run([
+    row(start - 2 * H, "available"),
+    row(start - 50_000, "busy", "lunch"),
+    row(start - 30_000, "offline"),
+    row(start + 20_000, "available"), // 70s since leaving Available → not rapid
+  ]);
+  assert.equal(slow.summary.rapidToggles, 0);
 });

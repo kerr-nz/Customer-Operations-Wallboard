@@ -19,3 +19,4 @@ Build-time lessons:
 - Session cookie is Secure, so dev-login over plain http://localhost never sticks. Use https://$REPLIT_DEV_DOMAIN for curl, and screenshot the report via an externalUrl to `/api/auth/dev-login?returnTo=<url-encoded report path>`.
 - Sample data: posting user/team availability webhooks with past statusAt to /webhook/:customerId works; roster rows for past days must be inserted directly (team events only write today's roster).
 - Ringing is a System-set status (phone offering a call), not an Agent choice.
+- Rapid toggle rule (user-approved): Available/ringing → one or more agent-set Busy/Offline rows → Available within the window, timed from leaving Available; any system-set step disqualifies. Past days in the log window are recomputed when the rule changes.
