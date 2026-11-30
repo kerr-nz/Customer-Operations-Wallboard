@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { MyBoardsResponse } from "@shared/boards";
+import type { BoardInfo, MyBoardsResponse } from "@shared/boards";
 import { useAuth } from "@/hooks/use-auth";
 
 export const MY_BOARDS_QUERY_KEY = ["/api/me/boards"] as const;
@@ -52,4 +52,23 @@ export function useMyBoards() {
     add,
     remove,
   };
+}
+
+export const ALL_BOARDS_QUERY_KEY = ["/api/boards"] as const;
+
+// Directory of every active board (company dashboards, team wallboards and
+// group sub-wallboards) for signed-in users to browse and pin.
+export function useAllBoards(enabled = true) {
+  const { isAuthenticated } = useAuth();
+  return useQuery<BoardInfo[]>({
+    queryKey: ALL_BOARDS_QUERY_KEY,
+    queryFn: async () => {
+      const res = await fetch("/api/boards", { credentials: "include" });
+      if (!res.ok) throw new Error(`${res.status}: ${res.statusText}`);
+      return res.json();
+    },
+    enabled: isAuthenticated && enabled,
+    staleTime: 60_000,
+    retry: false,
+  });
 }

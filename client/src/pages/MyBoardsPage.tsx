@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "wouter";
-import { Building2, Globe, LayoutGrid, Loader2, Settings, Users, UsersRound, X } from "lucide-react";
+import { Building2, ChevronDown, ChevronRight, Globe, LayoutGrid, Loader2, Settings, Users, UsersRound, X } from "lucide-react";
+import { BrowseBoards } from "@/components/BrowseBoards";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { CompanyLogo } from "@/components/CompanyLogo";
@@ -28,6 +29,12 @@ export default function MyBoardsPage() {
   const { isAdmin } = useAuth();
   const { boards, isLoading, isError, remove } = useMyBoards();
   const { toast } = useToast();
+  // Browse list starts expanded for users who arrive with no boards, and
+  // stays expanded after they pin their first one so the list doesn't jump.
+  const [browseOpen, setBrowseOpen] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (browseOpen === null && !isLoading && !isError) setBrowseOpen(boards.length === 0);
+  }, [browseOpen, isLoading, isError, boards.length]);
 
   useEffect(() => {
     document.title = `${companyName} - My boards`;
@@ -77,19 +84,23 @@ export default function MyBoardsPage() {
             Couldn't load your boards. Please refresh the page.
           </p>
         ) : boards.length === 0 ? (
-          <Card className="max-w-md mx-auto p-8 text-center flex flex-col items-center gap-3" data-testid="text-my-boards-empty">
-            <LayoutGrid className="w-10 h-10 text-muted-foreground opacity-50" />
-            <h2 className="font-semibold">No boards yet</h2>
-            <p className="text-sm text-muted-foreground">
-              Open any team or group wallboard and click <strong>★ Add to my boards</strong> to see it here.
-              Your boards open automatically when you sign in.
-            </p>
-            <Link href="/spoke">
-              <Button variant="outline" className="mt-2" data-testid="button-open-global">Open company wallboard</Button>
-            </Link>
-          </Card>
+          <div className="max-w-3xl mx-auto flex flex-col gap-6">
+            <Card className="p-6 text-center flex flex-col items-center gap-3" data-testid="text-my-boards-empty">
+              <LayoutGrid className="w-10 h-10 text-muted-foreground opacity-50" />
+              <h2 className="font-semibold">No boards yet</h2>
+              <p className="text-sm text-muted-foreground">
+                Pick boards from the list below — click <strong>★</strong> to add one to My boards, or <strong>Open</strong> to view it.
+                Your boards open automatically when you sign in.
+              </p>
+            </Card>
+            <section className="flex flex-col gap-3" data-testid="section-browse-boards">
+              <h2 className="text-sm font-semibold">Browse all boards</h2>
+              <BrowseBoards />
+            </section>
+          </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 max-w-6xl mx-auto" data-testid="grid-my-boards">
+          <div className="max-w-6xl mx-auto flex flex-col gap-8">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4" data-testid="grid-my-boards">
             {boards.map((board) => (
               <div key={board.key} className="relative group">
                 <Link href={board.url}>
@@ -123,6 +134,20 @@ export default function MyBoardsPage() {
                 </div>
               </div>
             ))}
+          </div>
+          <section className="flex flex-col gap-3 max-w-3xl w-full mx-auto" data-testid="section-browse-boards">
+            <Button
+              variant="ghost"
+              className="self-start gap-1.5 px-2"
+              onClick={() => setBrowseOpen((o) => !o)}
+              aria-expanded={!!browseOpen}
+              data-testid="button-toggle-browse-boards"
+            >
+              {browseOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+              Browse all boards
+            </Button>
+            {browseOpen && <BrowseBoards />}
+          </section>
           </div>
         )}
       </main>

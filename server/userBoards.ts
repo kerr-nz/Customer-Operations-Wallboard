@@ -251,6 +251,12 @@ export function registerMyBoardsRoutes(app: Express, isAuthenticated: RequestHan
     res.json(await getMyBoards(userId));
   });
 
+  // Directory of every active board, for any signed-in user to browse and
+  // pin. Navigation only — every board is viewable by everyone today.
+  app.get("/api/boards", isAuthenticated, async (_req, res) => {
+    res.json(await listSelectableBoards());
+  });
+
   app.post("/api/me/boards", isAuthenticated, async (req, res) => {
     const userId = userIdOf(req);
     if (!userId) return res.status(401).json({ message: "Unauthorized" });

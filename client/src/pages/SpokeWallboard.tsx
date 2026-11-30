@@ -33,6 +33,7 @@ import {
   Building2,
   LogOut,
   Settings,
+  ExternalLink,
 } from "lucide-react";
 import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
@@ -276,7 +277,7 @@ export default function SpokeWallboard() {
   const { globalStats, perCustomerStats, calls, connected, customers } = useGlobalWebSocket();
   const [selectedCustomer, setSelectedCustomer] = useState<string>("_all");
   const { companyName, logoUrl } = useCompanyName();
-  const { isAdmin } = useAuth();
+  const { isAdmin, isAuthenticated } = useAuth();
 
   useEffect(() => {
     document.title = `${companyName} - Company Operations`;
@@ -335,6 +336,15 @@ export default function SpokeWallboard() {
             </SelectContent>
           </Select>
 
+          {isAuthenticated && selectedCustomer !== "_all" && customerNameMap.has(selectedCustomer) && (
+            <Link href={`/${selectedCustomer}`}>
+              <Button size="sm" variant="outline" className="gap-1.5" data-testid="button-open-company-dashboard">
+                <ExternalLink className="w-3.5 h-3.5" />
+                Open {customerNameMap.get(selectedCustomer)} dashboard
+              </Button>
+            </Link>
+          )}
+
           <MyBoardsLink />
 
           <LiveClock />
@@ -376,7 +386,7 @@ export default function SpokeWallboard() {
           <div className="flex flex-col gap-4 min-h-0">
             <SentimentPanel stats={displayStats} />
             <div className="flex-1 min-h-[200px]">
-              <GlobalCallFeed calls={displayCalls} customerNameMap={customerNameMap} />
+              <GlobalCallFeed calls={displayCalls} customerNameMap={customerNameMap} linkCompanies={isAuthenticated} />
             </div>
           </div>
         </div>
@@ -388,9 +398,11 @@ export default function SpokeWallboard() {
 function GlobalCallFeed({
   calls,
   customerNameMap,
+  linkCompanies,
 }: {
   calls: GlobalCallData[];
   customerNameMap: Map<string, string>;
+  linkCompanies: boolean;
 }) {
   return (
     <Card className="p-4 flex flex-col gap-3 h-full" data-testid="call-feed">
@@ -415,6 +427,7 @@ function GlobalCallFeed({
                 key={call.id}
                 call={call}
                 customerName={call.customerId ? customerNameMap.get(call.customerId) : undefined}
+                linkCompany={linkCompanies}
               />
             ))}
           </div>
@@ -437,7 +450,7 @@ function getStatusInfo(call: CallData): { label: string; colorClass: string; bgC
   return { label: "Completed", colorClass: "text-indigo-400 dark:text-indigo-300", bgClass: "", isLive: false };
 }
 
-function GlobalCallItem({ call, customerName }: { call: GlobalCallData; customerName?: string }) {
+function GlobalCallItem({ call, customerName, linkCompany }: { call: GlobalCallData; customerName?: string; linkCompany: boolean }) {
   const isInbound = call.direction === "inbound";
   const { label, colorClass, bgClass, isLive } = getStatusInfo(call);
 
@@ -500,12 +513,22 @@ function GlobalCallItem({ call, customerName }: { call: GlobalCallData; customer
 
         <div className="flex items-center gap-3 flex-wrap text-xs text-muted-foreground">
           <span className="truncate">{call.fromLabel} → {call.toLabel}</span>
-          {customerName && (
+          {customerName && (linkCompany && call.customerId ? (
+            <Link
+              href={`/${call.customerId}`}
+              className="flex items-center gap-1 hover:text-foreground hover:underline"
+              title={`Open ${customerName} dashboard`}
+              data-testid={`link-call-company-${call.id}`}
+            >
+              <Building2 className="w-3 h-3" />
+              {customerName}
+            </Link>
+          ) : (
             <span className="flex items-center gap-1">
               <Building2 className="w-3 h-3" />
               {customerName}
             </span>
-          )}
+          ))}
           {call.duration !== null && (
             <span className="flex items-center gap-1">
               <Clock className="w-3 h-3" />
