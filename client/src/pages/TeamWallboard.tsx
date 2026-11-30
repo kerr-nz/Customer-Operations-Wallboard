@@ -39,6 +39,7 @@ import {
 import { useLocation } from "wouter";
 import { useBackNav } from "@/lib/nav";
 import { CompanyLogo } from "@/components/CompanyLogo";
+import { getBusyLabel } from "@shared/availability";
 
 interface TeamWallboardProps {
   customerId: string;
@@ -188,7 +189,7 @@ function getAgentStatusInfo(agent: TeamAgent): { label: string; colorClass: stri
     case "available":
       return { label: "Available", colorClass: "text-emerald-500 dark:text-emerald-400", dotColor: "bg-emerald-500", isActive: true };
     case "busy":
-      return { label: agent.availability.notAvailableReason || "On a call", colorClass: "text-amber-500 dark:text-amber-400", dotColor: "bg-amber-500", isActive: true };
+      return { label: getBusyLabel(agent.availability), colorClass: "text-amber-500 dark:text-amber-400", dotColor: "bg-amber-500", isActive: true };
     case "ringing":
       return { label: "Ringing", colorClass: "text-sky-500 dark:text-sky-400", dotColor: "bg-sky-500", isActive: true };
     default:
@@ -334,8 +335,14 @@ function AgentRow({ agent, calls }: { agent: TeamAgent; calls: CallData[] }) {
         )}
       </div>
 
-      <div className="flex flex-col items-end gap-0.5">
-        <span className={`text-xs font-medium ${colorClass}`}>{label}</span>
+      <div className="flex flex-col items-end gap-0.5 min-w-0 max-w-[55%] text-right">
+        <span
+          className={`text-xs font-medium truncate max-w-full ${colorClass}`}
+          title={label}
+          data-testid={`agent-status-label-${agent.id}`}
+        >
+          {label}
+        </span>
         {isBusyOrRinging && activeCall ? (
           <span className="text-[10px] text-emerald-400 tabular-nums" data-testid={`agent-call-duration-${agent.id}`}>
             {formatDuration(new Date(activeCall.startedAt).getTime())}

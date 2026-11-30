@@ -6,3 +6,4 @@
 - [/0 CIDR bug + screenshot auth](ip-cidr-slash0-bug.md) — 0.0.0.0/0 never matches (JS shift wrap); screenshot browser drops dev-login cookies — temporarily allowlist 0.0.0.0/1+128.0.0.0/1 instead.
 - [Fresh-install schema bootstrap](fresh-install-schema.md) — bootstrap module must create all tables before session store/migrations; mirror any new migration column there; test cold-start in one shell session.
 - [Phone geocoding quirks](phone-geocoding.md) — geocoder returns region names (Ontario, Kansas) or null for mobiles; map regions to adminCodes and hash-scatter across major cities, never country centers.
+- [Busy reason payload](busy-reason-payload.md) — availabilitySummary is the authoritative busy label; reason/end-time field names were guessed, verify against a real payload.

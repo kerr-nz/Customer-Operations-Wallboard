@@ -20,7 +20,10 @@ import {
   getStats,
   sweepStaleCalls,
   STALE_CALL_MS,
+  updateUserAvailabilityAcrossTeams,
+  getTeamState,
 } from "./webhookState";
+import { parseAgentAvailability, getBusyLabel, formatUntilTime } from "@shared/availability";
 import { getTeamCompleted } from "../client/src/lib/teamStats";
 import type { CallData, TeamAgent, TeamSummary } from "@shared/schema";
 
@@ -440,4 +443,134 @@ test("sweepStaleCalls leaves everything untouched when no calls are stale", () =
   assert.equal(getTeamStats(customerId, teamId).active, 1, "fresh team call still live");
   const result = results.find(r => r.customerId === customerId);
   assert.equal(result, undefined, "no result emitted for a tenant with no stale calls");
+});
+
+// ---------------------------------------------------------------------------
+// Custom busy reasons: the latest availability payload is authoritative and
+// the roster label shows its summary, with the busy-until time localized.
+// ---------------------------------------------------------------------------
+
+// Mirrors routes.ts mapAvailabilityStatus for the statuses used here.
+const mapStatus = (s: any) => (s === "busy" || s === "ringing" || s === "available" ? s : "offline") as TeamAgent["availability"]["status"];
+
+// 3:20pm NZDT on 30 Nov 2026 (UTC+13) = 02:20 UTC.
+const FISHING_UNTIL = "2026-11-30T02:20:00.000Z";
+
+function payloadAgent(agentId: string, rawAvailability: any): TeamAgent {
+  return {
+    id: agentId,
+    displayName: agentId,
+    firstName: agentId,
+    lastName: "",
+    email: `${agentId}@example.com`,
+    loginStatus: "loggedIn",
+    availability: parseAgentAvailability(rawAvailability, mapStatus),
+  };
+}
+
+const goneFishingRaw = {
+  status: "busy",
+  statusAt: "2026-11-30T01:00:00.000Z",
+  statusTimestamp: 1,
+  availabilitySummary: "Busy • Gone Fishing • Until 3:20pm",
+  notAvailableReason: "Busy until 3:20 PM NZDT",
+  statusReason: { code: "gone-fishing", label: "Gone Fishing" },
+  busyUntil: FISHING_UNTIL,
+};
+
+test("parseAgentAvailability captures summary, reason and busy-until", () => {
+  const a = parseAgentAvailability(goneFishingRaw, mapStatus);
+  assert.equal(a.status, "busy");
+  assert.equal(a.availabilitySummary, "Busy • Gone Fishing • Until 3:20pm");
+  assert.deepEqual(a.statusReason, { code: "gone-fishing", label: "Gone Fishing" });
+  assert.equal(a.busyUntil, FISHING_UNTIL);
+
+  // Epoch-millisecond end times are accepted too.
+  const b = parseAgentAvailability({ ...goneFishingRaw, busyUntil: undefined, notAvailableUntil: Date.parse(FISHING_UNTIL) }, mapStatus);
+  assert.equal(b.busyUntil, FISHING_UNTIL);
+  // No reason / end time → fields absent.
+  const c = parseAgentAvailability({ status: "busy", availabilitySummary: "Busy • On a call" }, mapStatus);
+  assert.equal(c.statusReason, undefined);
+  assert.equal(c.busyUntil, undefined);
+});
+
+test("busy label: summary pass-through and localized busy-until per viewer zone", () => {
+  const a = parseAgentAvailability(goneFishingRaw, mapStatus);
+  assert.equal(getBusyLabel(a, "Pacific/Auckland"), "Busy • Gone Fishing • Until 3:20pm", "NZ viewer");
+  assert.equal(getBusyLabel(a, "Australia/Sydney"), "Busy • Gone Fishing • Until 1:20pm", "Sydney viewer");
+  assert.equal(getBusyLabel(a, "UTC"), "Busy • Gone Fishing • Until 2:20am", "UTC viewer");
+  assert.equal(formatUntilTime(FISHING_UNTIL, "America/New_York"), "9:20pm");
+
+  // Summary without an end time is shown unchanged.
+  const onCall = parseAgentAvailability({ status: "busy", availabilitySummary: "Busy • On a call" }, mapStatus);
+  assert.equal(getBusyLabel(onCall, "Australia/Sydney"), "Busy • On a call");
+
+  // Summary without a recognisable "Until" part → built from the reason label.
+  const noUntil = parseAgentAvailability({ ...goneFishingRaw, availabilitySummary: "Busy • Gone Fishing" }, mapStatus);
+  assert.equal(getBusyLabel(noUntil, "Australia/Sydney"), "Busy • Gone Fishing • Until 1:20pm");
+
+  // A different-state summary is never overwritten by a lingering end time.
+  const onCallWithUntil = parseAgentAvailability({ ...goneFishingRaw, availabilitySummary: "Busy • On a call" }, mapStatus);
+  assert.equal(getBusyLabel(onCallWithUntil, "Australia/Sydney"), "Busy • On a call");
+});
+
+test("busy label fallbacks: notAvailableReason, then 'On a call'", () => {
+  const withReason = parseAgentAvailability({ status: "busy", notAvailableReason: "In a meeting" }, mapStatus);
+  assert.equal(getBusyLabel(withReason, "UTC"), "In a meeting");
+  const bare = parseAgentAvailability({ status: "busy" }, mapStatus);
+  assert.equal(getBusyLabel(bare, "UTC"), "On a call");
+});
+
+test("Gone Fishing → on a call → wrap-up → Gone Fishing: each webhook replaces the label", () => {
+  const { customerId, teamId } = ids();
+  const viewerTz = "Australia/Sydney";
+  const label = () => getBusyLabel(getTeamState(customerId, teamId)!.agents[0].availability, viewerTz);
+
+  // Team-level webhook establishes the roster.
+  updateTeamAvailability(customerId, teamId, summary(teamId), [payloadAgent("agent-1", goneFishingRaw)]);
+  assert.equal(label(), "Busy • Gone Fishing • Until 1:20pm");
+
+  // User-level webhooks drive the rest of the sequence.
+  const seq: Array<[any, string]> = [
+    [{ status: "busy", availabilitySummary: "Busy • On a call", notAvailableReason: "On a call", callId: "c-1" }, "Busy • On a call"],
+    [{ status: "busy", availabilitySummary: "Busy • Wrapping up • 30s", notAvailableReason: "Wrapping up" }, "Busy • Wrapping up • 30s"],
+    [goneFishingRaw, "Busy • Gone Fishing • Until 1:20pm"],
+  ];
+  for (const [raw, expected] of seq) {
+    updateUserAvailabilityAcrossTeams(customerId, "agent-1", payloadAgent("agent-1", raw));
+    assert.equal(label(), expected);
+  }
+  // The on-call step did not carry the earlier reason forward.
+  updateUserAvailabilityAcrossTeams(customerId, "agent-1", payloadAgent("agent-1", seq[0][0]));
+  const a = getTeamState(customerId, teamId)!.agents[0].availability;
+  assert.equal(a.statusReason, undefined);
+  assert.equal(a.busyUntil, undefined);
+});
+
+test("live-call fallback only overrides agents reported available; busy summaries are never overridden", () => {
+  const { customerId, teamId } = ids();
+  updateTeamAvailability(customerId, teamId, summary(teamId, { totalMembers: 2 }), [
+    payloadAgent("agent-avail", { status: "available", availabilitySummary: "Available" }),
+    payloadAgent("agent-busy", { status: "busy", availabilitySummary: "Busy • On a call", callId: "c-busy" }),
+  ]);
+  for (const [id, agentId] of [["c-avail", "agent-avail"], ["c-busy", "agent-busy"]]) {
+    addCall(customerId, mkCall(id, { status: "answered", teamId, agentId, agentName: agentId }));
+    teamStatsNewCall(customerId, teamId, id, "inbound");
+    teamStatsAnswer(customerId, teamId, id, "inbound");
+  }
+
+  const agents = getTeamState(customerId, teamId)!.agents;
+  const avail = agents.find(a => a.id === "agent-avail")!.availability;
+  const busy = agents.find(a => a.id === "agent-busy")!.availability;
+  assert.equal(avail.status, "busy", "fallback presents the 'available' agent as busy");
+  assert.equal(avail.availabilitySummary, "On a call", "fallback summary can't read 'Available'");
+  assert.equal(getBusyLabel(avail, "UTC"), "On a call");
+  assert.equal(busy.availabilitySummary, "Busy • On a call", "webhook busy summary shown exactly as sent");
+
+  // A call on another team reads "On another call".
+  addCall(customerId, mkCall("c-other", { status: "answered", teamId: "other-team", agentId: "agent-x" }));
+  updateTeamAvailability(customerId, teamId, summary(teamId), [
+    payloadAgent("agent-x", { status: "available", availabilitySummary: "Available" }),
+  ]);
+  assert.equal(getTeamState(customerId, teamId)!.agents[0].availability.availabilitySummary, "On another call");
 });

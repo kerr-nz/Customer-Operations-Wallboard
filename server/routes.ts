@@ -54,6 +54,7 @@ import {
 } from "./webhookState";
 import type { CallData, Customer, AuthorizedUser, CustomerTeam, TeamAgent, TeamSummary } from "@shared/schema";
 import { insertCustomerSchema, insertAuthorizedUserSchema } from "@shared/schema";
+import { parseAgentAvailability } from "@shared/availability";
 import { isAuthenticated, getSession, sendInviteEmail } from "./auth";
 import { log } from "./index";
 
@@ -979,6 +980,12 @@ export async function registerRoutes(
     const lastNames = ["Smith", "Johnson", "Williams", "Brown", "Davis", "Wilson", "Taylor", "Anderson"];
     const statuses: Array<"available" | "busy" | "offline"> = ["available", "available", "available", "busy", "busy", "offline"];
     const busyReasons = ["On a call", "In a meeting", "On break", "Wrapping up"];
+    const customReasons = [
+      { code: "gone-fishing", label: "Gone Fishing" },
+      { code: "lunch", label: "Lunch" },
+      { code: "training", label: "Training" },
+      { code: "team-meeting", label: "Team Meeting" },
+    ];
 
     const members = [];
     for (let i = 0; i < memberCount; i++) {
@@ -986,6 +993,15 @@ export async function registerRoutes(
       const ln = lastNames[i % lastNames.length];
       const avStatus = statuses[Math.floor(Math.random() * statuses.length)];
       const isLoggedIn = avStatus !== "offline";
+      // Busy agents get a phone-system style summary, some with a custom
+      // reason and a busy-until end time.
+      const custom = avStatus === "busy" && Math.random() < 0.6
+        ? customReasons[Math.floor(Math.random() * customReasons.length)]
+        : null;
+      const busyUntilMs = custom ? Date.now() + (15 + Math.floor(Math.random() * 90)) * 60000 : null;
+      const untilText = busyUntilMs
+        ? new Date(busyUntilMs).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/\s?([AP]M)/, (_m, p) => p.toLowerCase())
+        : "";
       members.push({
         id: `agent-${teamId}-${i}`,
         type: "user",
@@ -1000,8 +1016,15 @@ export async function registerRoutes(
           status: avStatus,
           statusAt: new Date(Date.now() - Math.random() * 3600000).toISOString(),
           statusTimestamp: Date.now() - Math.random() * 3600000,
-          availabilitySummary: avStatus === "available" ? "Ready" : avStatus === "busy" ? "On a call" : "Offline",
-          notAvailableReason: avStatus === "busy" ? busyReasons[Math.floor(Math.random() * busyReasons.length)] : undefined,
+          availabilitySummary: avStatus === "available"
+            ? "Ready"
+            : avStatus === "busy"
+              ? (custom ? `Busy • ${custom.label} • Until ${untilText}` : `Busy • ${busyReasons[Math.floor(Math.random() * busyReasons.length)]}`)
+              : "Offline",
+          notAvailableReason: avStatus === "busy"
+            ? (custom ? `Busy until ${untilText}` : busyReasons[Math.floor(Math.random() * busyReasons.length)])
+            : undefined,
+          ...(custom ? { statusReason: { code: custom.code, label: custom.label }, busyUntil: new Date(busyUntilMs!).toISOString() } : {}),
         },
       });
     }
@@ -2526,14 +2549,7 @@ function handleTeamAvailability(customerId: string, event: any) {
       jobTitle: m.jobTitle || undefined,
       location: m.location || undefined,
       loginStatus: m.loginStatus === "loggedIn" ? "loggedIn" : "loggedOut",
-      availability: {
-        status: mapAvailabilityStatus(m.availability?.status),
-        statusAt: m.availability?.statusAt || new Date().toISOString(),
-        statusTimestamp: m.availability?.statusTimestamp || Date.now(),
-        availabilitySummary: m.availability?.availabilitySummary || "",
-        notAvailableReason: m.availability?.notAvailableReason || undefined,
-        callId: m.availability?.callId || undefined,
-      },
+      availability: parseAgentAvailability(m.availability, mapAvailabilityStatus),
     }));
 
   updateTeamAvailability(customerId, teamId, summary, agents);
@@ -2575,14 +2591,7 @@ function handleUserAvailability(customerId: string, event: any) {
     jobTitle: user.jobTitle || undefined,
     location: user.location || undefined,
     loginStatus: (user.loginStatus === "loggedIn" ? "loggedIn" : "loggedOut") as "loggedIn" | "loggedOut",
-    availability: {
-      status: mapAvailabilityStatus(user.availability?.status),
-      statusAt: user.availability?.statusAt || new Date().toISOString(),
-      statusTimestamp: user.availability?.statusTimestamp || Date.now(),
-      availabilitySummary: user.availability?.availabilitySummary || "",
-      notAvailableReason: user.availability?.notAvailableReason || undefined,
-      callId: user.availability?.callId || undefined,
-    },
+    availability: parseAgentAvailability(user.availability, mapAvailabilityStatus),
   };
 
   const affectedTeamIds = updateUserAvailabilityAcrossTeams(customerId, user.id, updatedAgent);

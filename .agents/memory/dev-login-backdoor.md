@@ -7,6 +7,8 @@ description: How to authenticate as admin in development without a password (aut
 
 In development, `GET /api/auth/dev-login` creates a valid logged-in session without a password. It is hard-disabled in production (`NODE_ENV === "production"` returns 404) — never remove that guard.
 
+**Note:** the session cookie is Secure — curl via https://$REPLIT_DEV_DOMAIN, not localhost (localhost gets no cookie).
+
 **How to apply:** When testing auth-protected pages (`/admin`, `/spoke`, team boards), admin APIs, or authenticated WebSockets, hit `curl -c cookies.txt localhost:5000/api/auth/dev-login` (or open it in the preview browser) and reuse the session cookie for subsequent requests.
 
 Details:

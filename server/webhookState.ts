@@ -1287,12 +1287,18 @@ export function reconcileTeamAgents(customerId: string, teamId: string, agents: 
     const call = liveByAgent.get(a.id);
     if (!call) return a;
     const onOtherTeam = !!call.teamId && call.teamId !== teamId;
+    const reason = onOtherTeam ? "On another call" : "On a call";
+    // Only this fallback overrides the summary (so it can't read
+    // "Available"); agents whose webhook already says busy are untouched.
     return {
       ...a,
       availability: {
         ...a.availability,
         status: "busy" as const,
-        notAvailableReason: onOtherTeam ? "On another call" : "On a call",
+        availabilitySummary: reason,
+        notAvailableReason: reason,
+        statusReason: undefined,
+        busyUntil: undefined,
         callId: call.id,
       },
     };

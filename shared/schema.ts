@@ -224,6 +224,11 @@ export interface AgentAvailability {
   statusTimestamp: number;
   availabilitySummary: string;
   notAvailableReason?: string;
+  // Custom busy reason (e.g. code "gone-fishing", label "Gone Fishing").
+  statusReason?: { code?: string; label?: string };
+  // When the busy reason ends, as an ISO timestamp. Rendered in the viewer's
+  // own time zone on the roster.
+  busyUntil?: string;
   callId?: string;
 }
 
