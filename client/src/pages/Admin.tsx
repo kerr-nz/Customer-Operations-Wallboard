@@ -10,6 +10,7 @@ import type { Customer, AuthorizedUser, CustomerTeam, TeamGroup } from "@shared/
 import { Checkbox } from "@/components/ui/checkbox";
 import { TIMEZONES, REGION_OPTIONS, REGION_LABELS } from "@shared/schema";
 import { CompanyLogo } from "@/components/CompanyLogo";
+import { StatusReasonsManagement, AgentReportSettings } from "@/components/admin/StatusReasonsManagement";
 import {
   Plus,
   Pencil,
@@ -384,12 +385,14 @@ export default function Admin() {
                   </div>
                   {isAdmin && <CustomerTeamManagement customerId={customer.id} />}
                   {isAdmin && <CustomerGroupManagement customerId={customer.id} customerName={customer.name} />}
+                  {isAdmin && <StatusReasonsManagement customerId={customer.id} />}
                 </Card>
               ))}
             </div>
           )}
 
           {isAdmin && <SpokeSettings companyName={companyName} onCompanyNameChange={setCompanyName} onLogoChange={setLogoUrl} />}
+          {isAdmin && <AgentReportSettings />}
           {isAdmin && <UserManagement />}
         </div>
       </main>

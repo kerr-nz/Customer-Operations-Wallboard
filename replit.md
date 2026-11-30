@@ -47,7 +47,10 @@ Multi-tenant real-time call activity dashboard platform for Spoke Phone, serving
 - Email + password authentication (self-contained, no external email/SSO provider required)
 - Role-based access control: Admin (manage customers + users) and Viewer (view wallboard)
 - User management in admin UI (add/remove users, assign roles, reset passwords; admin users can optionally have first/last name set at creation or edited later — shown as the inviter name in invite emails; name fields hidden for viewer users)
-- Optional invite email when adding a user: Add User dialog has a "Send invite email" checkbox (default on); sends a branded invitation (names the inviting admin and role) with an "Accept invite" link to `/welcome-invite?token=...` — the same reset-password page/endpoint with welcome copy. Invite tokens reuse `password_reset_tokens` with a 7-day expiry (no schema change). User creation succeeds even if the email fails; the admin sees a warning toast
+- Optional invite email when adding a user: Add User dialog has a "Send invite email" checkbox (default on); sends a branded invitation (names the inviting admin and role) with an "Accept invite" link to `/welcome-invite?token=...` — the same reset-password page/endpoint with welcome copy. Invite tokens reuse `password_reset_tokens` with a 7-day expiry (no schema change). User creation succeeds even if the email fails; the admin sees a warning toast- **Agent performance reports** (`/:customerId/group/:groupSlug/agents`, "Agent performance" button on each sub-wallboard). Always requires login (the IP allowlist never grants access); any logged-in user can view. Status reasons (rename, System/Agent, hide) are one list per company, managed only by admins on the Admin page under each customer; the rapid-toggle window is a global admin setting. Tabs: Team summary (date range, % Available / On a call / Busy (other) of logged-in time, offline hours, top busy reason, rapid toggles, missed offers), Agent day (24h timeline with hatched "No data" for recorder downtime, change log, reason breakdown; last 30 days only), Reasons (busy/offline reasons split System vs Agent, busy time by team). Deep link: `?tab=day&agent=<userId>&date=YYYY-MM-DD`.
+  - Recording: only `user.availability.updated` feeds status time (ordered by statusAt, deduped by event id). Ringing counts as Available; busy + reason `busyOnACall` = On a call. `team.availability.updated` saves the daily team roster (and a snapshot row when a member's statusAt is newer than anything recorded). Missed offers = user call parties that were dialled but never connected.
+  - Storage: change log kept 32 days (30 shown); daily summaries + roster kept 365 days. Today/yesterday are computed live from the log; older days come from stored summaries, written by a 5-minute job. Late events clear the day's `agent_summary_runs` marker so it is recalculated. Purge runs daily at 03:17.
+  - Code: `server/agentAnalytics/` (compute.ts is pure and unit-tested), `shared/agentAnalytics.ts`, `client/src/components/agentReport/`, `client/src/pages/AgentReport.tsx`.
 
 ## Schema Change Policy (PERMANENT RULE)
 Customers run their own copies of this code (pull from Git → deploy on their Replit account), so **all database schema changes must apply themselves automatically at server boot** — never via a manual/CLI migration step.
@@ -89,6 +92,7 @@ Do NOT use `drizzle-kit push` (it is interactive, stalls on prompts, and will ne
 - `/:customerId/teams` — Team Board listing all enabled teams with SLA status (public)
 - `/:customerId/team/:teamId` — Team-specific drill-down wallboard (public)
 - `/:customerId/group/:groupSlug` — Group-specific sub-wallboard (public)
+- `/:customerId/group/:groupSlug/agents` — Agent performance reports for the sub-wallboard's teams (login always required)
 
 ## Important Endpoints
 - `POST /webhook/:customerId` — Receives Spoke Phone webhook events per customer (public)
@@ -123,6 +127,8 @@ Do NOT use `drizzle-kit push` (it is interactive, stalls on prompts, and will ne
 - `PUT /api/admin/customers/:customerId/groups/:groupId/teams` — Update group team membership (requires admin)
 - `GET /api/customers/:customerId/groups` — List groups for a customer (public)
 - `GET /api/customers/:customerId/groups/:slug` — Get group details with teams (public)
+- `GET /api/customers/:customerId/groups/:slug/agent-report/summary|reasons` and `/agent/:userId/day` — Agent performance reports (requires login)
+- `GET|PATCH /api/admin/customers/:customerId/agent-reasons` — Company status reason list; `GET|PATCH /api/admin/agent-analytics/settings` — rapid toggle window (admin only)
 - `WS /ws/:customerId` — WebSocket endpoint for customer-specific real-time updates
 - `WS /ws/:customerId/team/:teamId` — WebSocket endpoint for team-specific real-time updates
 - `WS /ws/_spoke` — WebSocket endpoint for global aggregated real-time updates
@@ -137,6 +143,7 @@ Do NOT use `drizzle-kit push` (it is interactive, stalls on prompts, and will ne
 - `customer_teams` — Auto-discovered teams per customer with billing visibility control (id, customer_id, team_id, team_name, enabled, created_at)
 - `customer_team_groups` — Named team groups per customer for sub-wallboards (id, customer_id, name, slug, created_at; unique on customer_id+slug)
 - `customer_team_group_members` — Join table mapping teams to groups (id, group_id, customer_id, team_id; unique on group_id+team_id)
+- Agent analytics (`server/agentAnalytics/schema.ts`, mirrored in bootstrapSchema): `agent_status_log` (change log), `agent_daily_summary`, `agent_team_roster`, `agent_status_reasons` (catalogue), `agent_status_reason_labels` (label history), `agent_missed_offers`, `agent_recorder_uptime` (downtime gaps → "No data"), `agent_summary_runs` (which finished days are stored)
 
 ## File Structure
 - `shared/schema.ts` — TypeScript types for CallData, DailyStats, Customer, AuthorizedUser, WSEvent

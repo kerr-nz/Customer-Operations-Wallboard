@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "aqoXcok95xKdc6ZlYM8jT"
+uri = "file://mockups/agent-analytics/index.html"
+type = "html"
+title = "Agent performance reports — revised mockup"
+description = "Updated to the approved plan: sub-wallboard scope, Available/Busy/Offline with reasons, System/Agent sources, 1-year summaries, no CSV export, plus a Status reasons admin page."
+logical_id = "880d6988-e671-4e71-955d-680a5b408f41"
+content_hash = "sha256:002c4c683266085b7c6e1a4a7cf5eaaff1e77e94f4ff67b8e571a9d38b7f206d"
+size = 75987
+mtime_ms = 1796030236966
+storage_uri = "gcs://replit-rams-assets-picard/rams/assets/repl:6c6b9a74-1fd9-4527-870c-9dfecc1280e5/880d6988-e671-4e71-955d-680a5b408f41/6a5c2895-83b3-470a-9d2e-65e56c13ef42"
+storage_version_token = "1796030310552601"
+content_type = "text/html"

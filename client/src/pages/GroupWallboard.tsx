@@ -7,7 +7,7 @@ import { ViewToggle } from "@/components/ViewToggle";
 import { WallboardHeader } from "@/components/WallboardHeader";
 import {
   PhoneCall, Users, ArrowRight, UserCheck, ArrowLeft, Loader2,
-  Clock, AlertTriangle,
+  Clock, AlertTriangle, BarChart3,
 } from "lucide-react";
 import { CompanyLogo } from "@/components/CompanyLogo";
 import { useState, useEffect, useMemo } from "react";
@@ -152,11 +152,19 @@ export default function GroupWallboard({ customerId, groupSlug }: GroupWallboard
         <KPIStrip stats={aggregatedStats} showRinging />
 
         <Card className="p-4 flex flex-col gap-3" data-testid="group-team-nav">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-muted-foreground" />
-            <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-              {group.name} Teams ({filteredTeams.length})
-            </h3>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-muted-foreground" />
+              <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                {group.name} Teams ({filteredTeams.length})
+              </h3>
+            </div>
+            <Link href={`/${customerId}/group/${groupSlug}/agents`}>
+              <Button size="sm" variant="outline" className="gap-1.5" data-testid="link-agent-performance">
+                <BarChart3 className="w-3.5 h-3.5" />
+                Agent performance
+              </Button>
+            </Link>
           </div>
           {filteredTeams.length === 0 ? (
             <p className="text-sm text-muted-foreground">

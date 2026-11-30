@@ -6,6 +6,7 @@ export function getUrlDepth(path: string): number {
   const normalized = path.length > 1 ? path.replace(/\/+$/, "") : path;
   if (normalized === "/" || normalized === "/spoke") return 0;
   if (NON_WALLBOARD_PATHS.has(normalized)) return -1;
+  if (/^\/[^/]+\/group\/[^/]+\/agents\/?$/.test(path)) return 3;
   if (/^\/[^/]+\/(team|group)\/[^/]+\/?$/.test(path)) return 2;
   if (/^\/[^/]+\/teams\/?$/.test(path)) return 1;
   if (/^\/[^/]+\/?$/.test(path)) return 0;

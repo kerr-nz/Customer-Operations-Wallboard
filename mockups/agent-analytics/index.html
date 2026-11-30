@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent Performance Analytics — Design Mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* Tokens copied from the wallboard theme (client/src/index.css) */
+  :root {
+    --background: hsl(0 0% 100%);
+    --foreground: hsl(0 0% 9%);
+    --border: hsl(0 0% 91%);
+    --card: hsl(0 0% 98%);
+    --card-border: hsl(0 0% 93%);
+    --muted: hsl(217 5% 92%);
+    --muted-fg: hsl(0 0% 45%);
+    --secondary: hsl(217 6% 90%);
+    --primary: hsl(217 91% 60%);
+    --elevate-1: rgba(0,0,0,.03);
+    --elevate-2: rgba(0,0,0,.08);
+    --c-available: #10b981;
+    --c-oncall: hsl(217 91% 55%);
+    --c-wrap: hsl(262 83% 62%);
+    --c-busy: #f59e0b;
+    --c-offline: #a1a1aa;
+    --c-flag: #f43f5e;
+    --hatch-a: rgba(0,0,0,.10);
+    --hatch-b: rgba(0,0,0,.02);
+    --font-sans: Outfit, Inter, sans-serif;
+    --font-mono: "JetBrains Mono", monospace;
+  }
+  .dark {
+    --background: hsl(0 0% 7%);
+    --foreground: hsl(0 0% 98%);
+    --border: hsl(0 0% 16%);
+    --card: hsl(0 0% 9%);
+    --card-border: hsl(0 0% 12%);
+    --muted: hsl(217 5% 15%);
+    --muted-fg: hsl(0 0% 63%);
+    --secondary: hsl(217 6% 17%);
+    --elevate-1: rgba(255,255,255,.04);
+    --elevate-2: rgba(255,255,255,.09);
+    --c-available: #10b981;
+    --c-oncall: hsl(217 91% 60%);
+    --c-wrap: hsl(262 83% 72%);
+    --c-busy: #f59e0b;
+    --c-offline: #52525b;
+    --c-flag: #fb7185;
+    --hatch-a: rgba(255,255,255,.14);
+    --hatch-b: rgba(255,255,255,.03);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--background); color: var(--foreground);
+    font-family: var(--font-sans); -webkit-font-smoothing: antialiased;
+    font-size: 14px; line-height: 1.4;
+  }
+  button, select, input { font-family: inherit; color: inherit; }
+  .mono { font-family: var(--font-mono); }
+  .tabnum { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted-fg); }
+
+  /* Header (mirrors WallboardHeader) */
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 12px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    position: sticky; top: 0; background: var(--background); z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo { width: 32px; height: 32px; border-radius: 6px; background: var(--primary); display: grid; place-items: center; }
+  .brand h1 { font-size: 16px; font-weight: 600; margin: 0; }
+  .brand .sub { font-size: 12px; color: var(--muted-fg); }
+  .mock-tag {
+    font-size: 10px; text-transform: uppercase; letter-spacing: .08em; font-weight: 600;
+    padding: 2px 8px; border-radius: 6px; border: 1px dashed var(--c-busy); color: var(--c-busy);
+  }
+  .tabs { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--card-border); border-radius: 8px; padding: 3px; }
+  .tab {
+    border: 0; background: transparent; padding: 6px 12px; border-radius: 6px; cursor: pointer;
+    font-size: 13px; font-weight: 500; color: var(--muted-fg);
+  }
+  .tab:hover { background: var(--elevate-1); color: var(--foreground); }
+  .tab.active { background: var(--secondary); color: var(--foreground); }
+  .icon-btn { border: 0; background: transparent; width: 34px; height: 34px; border-radius: 6px; cursor: pointer; display: grid; place-items: center; color: var(--foreground); }
+  .icon-btn:hover { background: var(--elevate-2); }
+
+  main { padding: 16px; display: flex; flex-direction: column; gap: 16px; max-width: 1480px; margin: 0 auto; }
+  .screen { display: none; flex-direction: column; gap: 16px; }
+  .screen.active { display: flex; animation: fade .18s ease-out; }
+  @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+  .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 12px; padding: 16px; }
+  .card-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .label { font-size: 12px; font-weight: 500; color: var(--muted-fg); text-transform: uppercase; letter-spacing: .06em; }
+  .h3 { font-size: 12px; font-weight: 500; color: var(--muted-fg); text-transform: uppercase; letter-spacing: .06em; margin: 0; display: flex; align-items: center; gap: 8px; }
+
+  /* Filter bar */
+  .filters { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field > span { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted-fg); }
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: transparent; padding: 6px 10px; font-size: 13px; cursor: pointer; color: var(--muted-fg); border-right: 1px solid var(--border); }
+  .seg button:last-child { border-right: 0; }
+  .seg button:hover { background: var(--elevate-1); color: var(--foreground); }
+  .seg button.on { background: var(--secondary); color: var(--foreground); font-weight: 500; }
+  select, .pill-input {
+    background: var(--background); border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 10px; font-size: 13px; min-width: 150px; height: 32px;
+  }
+  .range-display { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+  .spacer { flex: 1; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border);
+    background: var(--secondary); padding: 6px 12px; height: 32px; border-radius: 6px;
+    font-size: 13px; font-weight: 500; cursor: pointer;
+  }
+  .btn:hover { filter: brightness(1.15); }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .link { color: var(--primary); cursor: pointer; background: none; border: 0; padding: 0; font-size: 13px; }
+  .link:hover { text-decoration: underline; }
+
+  /* KPI tiles (mirrors KPIStrip KPICard) */
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
+  .kpi { position: relative; overflow: hidden; }
+  .kpi::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+  .kpi .row { display: flex; align-items: center; justify-content: space-between; }
+  .kpi .val { font-size: 26px; font-weight: 700; line-height: 1; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .kpi .delta { font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 2px; }
+  .kpi .sub { font-size: 12px; color: var(--muted-fg); margin-top: 6px; }
+  .up { color: #34d399; } .down { color: #fb7185; } .flat { color: var(--muted-fg); }
+
+  /* Legend + stacked bars */
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--muted-fg); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .sw-available { background: var(--c-available); }
+  .sw-oncall { background: var(--c-oncall); }
+  .sw-wrap { background: var(--c-wrap); }
+  .sw-busy { background: var(--c-busy); }
+  .sw-offline { background: var(--c-offline); }
+  .sw-nodata { background: repeating-linear-gradient(135deg, var(--hatch-a) 0 3px, var(--hatch-b) 3px 7px); border: 1px solid var(--border); }
+  .daybars { display: flex; flex-direction: column; gap: 8px; }
+  .dayrow { display: grid; grid-template-columns: 74px 1fr 60px; align-items: center; gap: 12px; }
+  .dayrow .d { font-size: 12px; font-weight: 600; color: var(--muted-fg); text-transform: uppercase; letter-spacing: .04em; }
+  .dayrow .d small { display: block; font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 11px; }
+  .stack { display: flex; height: 22px; border-radius: 4px; overflow: hidden; background: var(--muted); }
+  .stack > div { height: 100%; transition: opacity .15s, filter .15s; position: relative; }
+  .stack > div:hover { filter: brightness(1.2); }
+  .stack.dim > div:not(.hl) { opacity: .22; }
+  .dayrow .tot { font-size: 12px; text-align: right; color: var(--muted-fg); }
+  .empty-day { height: 22px; border-radius: 4px; border: 1px dashed var(--border); display: flex; align-items: center; padding-left: 10px; font-size: 11px; color: var(--muted-fg); }
+
+  /* Tables */
+  .tbl-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    text-align: left; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em;
+    color: var(--muted-fg); padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap;
+    user-select: none;
+  }
+  th.sortable { cursor: pointer; }
+  th.sortable:hover { color: var(--foreground); }
+  th .arrow { opacity: .35; margin-left: 3px; }
+  th.sorted { color: var(--foreground); }
+  th.sorted .arrow { opacity: 1; color: var(--primary); }
+  th.hl, td.hl { background: var(--elevate-1); }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  tr.click { cursor: pointer; }
+  tr.click:hover td { background: var(--elevate-2); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .pctcell { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+  .minibar { width: 56px; height: 5px; border-radius: 3px; background: var(--muted); overflow: hidden; }
+  .minibar > div { height: 100%; }
+  .agent-cell { display: flex; align-items: center; gap: 10px; }
+  .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--muted); display: grid; place-items: center; font-size: 11px; font-weight: 600; color: var(--muted-fg); flex-shrink: 0; }
+  .noact td { color: var(--muted-fg); }
+  .noact-badge { font-size: 11px; font-style: italic; color: var(--muted-fg); }
+  .flagnum { display: inline-flex; min-width: 22px; justify-content: center; padding: 1px 6px; border-radius: 5px; font-size: 11px; font-weight: 600; background: color-mix(in srgb, var(--c-flag) 18%, transparent); color: var(--c-flag); }
+  .zero { color: var(--muted-fg); opacity: .6; }
+  .tbl-foot { display: flex; justify-content: space-between; align-items: center; padding-top: 10px; font-size: 12px; color: var(--muted-fg); flex-wrap: wrap; gap: 8px; }
+
+  /* Badges */
+  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
+  .b-available { background: color-mix(in srgb, var(--c-available) 16%, transparent); color: var(--c-available); }
+  .b-oncall { background: color-mix(in srgb, var(--c-oncall) 18%, transparent); color: var(--c-oncall); }
+  .b-wrap { background: color-mix(in srgb, var(--c-wrap) 18%, transparent); color: var(--c-wrap); }
+  .b-busy { background: color-mix(in srgb, var(--c-busy) 18%, transparent); color: var(--c-busy); }
+  .b-offline { background: var(--muted); color: var(--muted-fg); }
+  .b-nodata { background: repeating-linear-gradient(135deg, var(--hatch-a) 0 3px, var(--hatch-b) 3px 7px); color: var(--muted-fg); border-color: var(--border); }
+  .trig { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 2px 7px; border-radius: 5px; border: 1px solid var(--border); color: var(--muted-fg); font-weight: 600; }
+  .trig.admin { border-color: color-mix(in srgb, var(--c-wrap) 60%, transparent); color: var(--c-wrap); }
+  .trig.system { border-style: dashed; }
+  .flag { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; padding: 2px 7px; border-radius: 5px; background: var(--c-flag); color: #fff; }
+  .flag.soft { background: transparent; border: 1px dashed var(--border); color: var(--muted-fg); font-weight: 500; }
+
+  .retention {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted-fg);
+    border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px;
+  }
+  .retention b { color: var(--foreground); font-weight: 500; }
+
+  /* Detail */
+  .crumbs { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted-fg); display: flex; gap: 6px; align-items: center; }
+  .crumbs button { background: none; border: 0; padding: 0; color: var(--muted-fg); cursor: pointer; font: inherit; text-transform: inherit; letter-spacing: inherit; }
+  .crumbs button:hover { color: var(--foreground); }
+  .crumbs .cur { color: var(--primary); font-weight: 600; }
+  .agent-head { display: grid; grid-template-columns: auto 1fr auto; gap: 20px; align-items: center; }
+  .agent-head .avatar { width: 48px; height: 48px; font-size: 15px; }
+  .agent-head h2 { font-size: 20px; margin: 0; font-weight: 600; }
+  .team-chip { font-size: 11px; padding: 2px 8px; border-radius: 6px; background: var(--secondary); margin-right: 4px; }
+  .split { display: flex; gap: 0; }
+  .split > div { padding: 0 18px; border-left: 1px solid var(--border); min-width: 96px; }
+  .split .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .split .s { font-size: 11px; color: var(--muted-fg); }
+
+  .timeline-wrap { position: relative; padding-top: 22px; }
+  .timeline { position: relative; height: 56px; border-radius: 6px; overflow: hidden; background: var(--muted); }
+  .seg-t { position: absolute; top: 0; bottom: 0; }
+  .seg-t:hover { filter: brightness(1.25); z-index: 2; }
+  .seg-t.nodata { background: repeating-linear-gradient(135deg, var(--hatch-a) 0 4px, var(--hatch-b) 4px 9px); border-left: 1px dashed var(--muted-fg); border-right: 1px dashed var(--muted-fg); }
+  .seg-t .lbl { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; color: rgba(0,0,0,.7); text-transform: uppercase; letter-spacing: .05em; overflow: hidden; white-space: nowrap; pointer-events: none; }
+  .seg-t.nodata .lbl { color: var(--muted-fg); }
+  .marker { position: absolute; top: 0; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; z-index: 3; cursor: pointer; }
+  .marker .tri { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 9px solid var(--c-flag); }
+  .marker .line { width: 2px; height: 70px; background: var(--c-flag); opacity: .9; margin-top: 2px; }
+  .marker.sys .tri { border-top-color: var(--muted-fg); }
+  .marker.sys .line { background: var(--muted-fg); opacity: .6; width: 1px; }
+  .axis { position: relative; height: 18px; margin-top: 6px; font-size: 10px; color: var(--muted-fg); }
+  .axis span { position: absolute; transform: translateX(-50%); font-family: var(--font-mono); }
+  .axis span:first-child { transform: none; }
+  .axis span:last-child { transform: translateX(-100%); }
+  .tooltip {
+    position: fixed; z-index: 100; pointer-events: none; background: var(--card); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.35); max-width: 280px; display: none;
+  }
+  .tooltip .tt-h { font-weight: 600; margin-bottom: 2px; }
+
+  .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+  .log-scroll { max-height: 520px; overflow: auto; }
+  .log-scroll thead th { position: sticky; top: 0; background: var(--card); z-index: 1; }
+  tr.row-flag td { background: color-mix(in srgb, var(--c-flag) 7%, transparent); }
+  tr.row-gap td { background: repeating-linear-gradient(135deg, var(--hatch-b) 0 4px, transparent 4px 9px); color: var(--muted-fg); }
+  .reason-row { margin-bottom: 14px; }
+  .reason-row .top { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 5px; }
+  .reason-row .top b { font-weight: 500; }
+  .reason-bar { height: 7px; border-radius: 4px; background: var(--muted); overflow: hidden; }
+  .reason-bar > div { height: 100%; background: var(--c-busy); border-radius: 4px; }
+  .reason-bar.custom > div { background: color-mix(in srgb, var(--c-busy) 55%, var(--c-wrap)); }
+  .callout { border: 1px solid color-mix(in srgb, var(--c-flag) 50%, transparent); background: color-mix(in srgb, var(--c-flag) 10%, var(--card)); }
+  .callout h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--c-flag); display: flex; gap: 6px; align-items: center; }
+  .callout p { margin: 0 0 6px; font-size: 13px; }
+  .placeholder { border-style: dashed; }
+  .placeholder p { margin: 6px 0 0; font-size: 13px; color: var(--muted-fg); }
+
+  .retired { padding: 36px 20px; text-align: center; border: 1px dashed var(--border); border-radius: 8px; }
+  .retired h4 { margin: 8px 0 4px; font-size: 15px; font-weight: 600; }
+  .retired p { margin: 0 auto; max-width: 520px; color: var(--muted-fg); font-size: 13px; }
+
+  /* Busy reasons */
+  .br-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  .group-h { display: flex; align-items: center; gap: 8px; margin: 4px 0 4px; }
+  .kind { font-size: 10px; text-transform: uppercase; letter-spacing: .07em; padding: 2px 7px; border-radius: 5px; font-weight: 600; }
+  .kind.def { background: var(--secondary); color: var(--muted-fg); }
+  .kind.cus { background: color-mix(in srgb, var(--c-wrap) 18%, transparent); color: var(--c-wrap); }
+  .unused td { color: var(--muted-fg); }
+  .teamrow { display: grid; grid-template-columns: 120px 1fr 54px; gap: 12px; align-items: center; margin-bottom: 10px; font-size: 13px; }
+  .reason-colors { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted-fg); }
+  .reason-colors i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+
+  @media (max-width: 1100px) {
+    .detail-grid, .br-grid { grid-template-columns: 1fr; }
+    .kpis { grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .agent-head { grid-template-columns: auto 1fr; }
+    .agent-head .split { grid-column: 1 / -1; }
+  }
+  /* Added for the revised plan */
+  .ctx-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted-fg); }
+  .ctx-bar .chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; }
+  .ctx-bar .chip b { color: var(--foreground); font-weight: 500; }
+  .back { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-fg); background: none; border: 0; cursor: pointer; padding: 0; }
+  .back:hover { color: var(--foreground); }
+  .code { font-family: var(--font-mono); font-size: 11px; color: var(--muted-fg); }
+  .src { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; padding: 2px 7px; border-radius: 5px; border: 1px solid var(--border); color: var(--muted-fg); font-weight: 600; }
+  .src.system { border-style: dashed; }
+  .src.agent { border-color: color-mix(in srgb, var(--primary) 55%, transparent); color: var(--primary); }
+  .admin-tag { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: var(--secondary); color: var(--muted-fg); }
+  .new-tag { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--c-available) 20%, transparent); color: var(--c-available); margin-left: 6px; }
+  .inline-input { background: var(--background); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 13px; width: 170px; }
+  .switch { position: relative; width: 32px; height: 18px; border-radius: 999px; background: var(--muted); border: 1px solid var(--border); cursor: pointer; display: inline-block; vertical-align: middle; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted-fg); transition: left .15s; }
+  .switch.on { background: color-mix(in srgb, var(--primary) 40%, transparent); }
+  .switch.on::after { left: 16px; background: var(--primary); }
+  tr.hidden-reason td { opacity: .5; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .reason-cell { display: flex; flex-direction: column; gap: 1px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/></svg>
+    </div>
+    <div>
+      <h1>Agent Performance</h1>
+      <div class="sub">Front Desk sub-wallboard · Acme Support</div>
+    </div>
+    <span class="mock-tag">Design mockup · sample data</span>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-screen="summary">Team summary</button>
+    <button class="tab" data-screen="detail">Agent day detail</button>
+    <button class="tab" data-screen="reasons">Reasons</button>
+    <button class="tab" data-screen="catalogue">Status reasons · admin</button>
+  </nav>
+  <div style="display:flex;align-items:center;gap:8px">
+    <button class="icon-btn" id="themeBtn" title="Toggle theme" aria-label="Toggle theme"></button>
+  </div>
+</header>
+
+<main>
+  <div class="ctx-bar">
+    <button class="back" title="Mockup only">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+      Back to Front Desk wallboard
+    </button>
+    <span class="spacer"></span>
+    <span class="chip">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      Login required · <b>signed in as Jason Kerr</b>
+    </span>
+    <span class="chip">Covers teams on this sub-wallboard: <b>Support Tier 1</b>, <b>Escalations</b></span>
+  </div>
+
+  <!-- ======================= TEAM SUMMARY ======================= -->
+  <section class="screen active" id="screen-summary">
+    <div class="card">
+      <div class="filters">
+        <div class="field">
+          <span>Date range</span>
+          <div class="seg" id="presetSeg">
+            <button data-p="today">Today</button>
+            <button data-p="week">This week</button>
+            <button data-p="month">This month</button>
+            <button data-p="custom" class="on">Custom</button>
+          </div>
+        </div>
+        <div class="field">
+          <span>Period</span>
+          <div class="range-display" id="rangeDisplay">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+            <span>Mon 23 Nov – Sun 29 Nov 2026</span>
+          </div>
+        </div>
+        <div class="field">
+          <span>Team</span>
+          <select id="teamSel">
+            <option value="">All teams on this wallboard</option>
+            <option>Support Tier 1</option>
+            <option>Escalations</option>
+          </select>
+        </div>
+        <div class="field">
+          <span>Agent</span>
+          <select id="agentSel"><option value="">All agents</option></select>
+        </div>
+        <div class="field">
+          <span>Status</span>
+          <select id="statusSel">
+            <option value="">All statuses</option>
+            <option value="available">Available</option>
+            <option value="oncall">Busy · On a call</option>
+            <option value="busy">Busy · other reasons</option>
+            <option value="offline">Offline</option>
+          </select>
+        </div>
+        <div class="spacer"></div>
+        <span class="retention">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+          Daily summaries kept for <b>1 year</b>
+        </span>
+      </div>
+    </div>
+
+    <div class="kpis" id="kpis"></div>
+
+    <div class="card">
+      <div class="card-title">
+        <h3 class="h3">Status distribution by day</h3>
+        <div class="legend">
+          <span><i class="sw-available"></i>Available (incl. ringing)</span>
+          <span><i class="sw-oncall"></i>On a call</span>
+          <span><i class="sw-busy"></i>Busy · other reasons</span>
+          <span><i class="sw-offline"></i>Offline</span>
+          <span><i class="sw-nodata"></i>No data</span>
+        </div>
+      </div>
+      <div class="daybars" id="daybars"></div>
+      <div class="tbl-foot"><span>Share of the 08:00–18:00 tracked window, all agents shown. Built from daily summaries, so any range in the last year works.</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">
+        <h3 class="h3">Time-in-state by agent</h3>
+        <span class="muted" style="font-size:12px">Click a column to sort · click an agent for their day detail</span>
+      </div>
+      <div class="tbl-wrap">
+        <table id="agentTable">
+          <thead><tr id="agentHead"></tr></thead>
+          <tbody id="agentBody"></tbody>
+        </table>
+      </div>
+      <div class="tbl-foot">
+        <span id="tblCount"></span>
+        <span>Each agent's time is counted once, across all their teams. The team filter only chooses who is listed, using the roster saved for each day.</span>
+      </div>
+    </div>
+
+    <div class="card placeholder">
+      <h3 class="h3">Wrap-up form completion <span class="kind def">To check during build</span></h3>
+      <p>Call events include a list of forms started or submitted for each call. If that holds up against real events, this card shows submitted vs. started-but-not-submitted per agent.</p>
+    </div>
+  </section>
+
+  <!-- ======================= AGENT DETAIL ======================= -->
+  <section class="screen" id="screen-detail">
+    <div class="crumbs">
+      <button data-go="summary">Agent performance</button><span>›</span>
+      <button data-go="summary">Front Desk</button><span>›</span>
+      <span class="cur" id="crumbName">Sarah Barrow</span>
+    </div>
+
+    <div class="card">
+      <div class="agent-head">
+        <div class="avatar" id="dAvatar">SB</div>
+        <div>
+          <h2 id="dName">Sarah Barrow</h2>
+          <div style="margin-top:6px" id="dTeams"></div>
+          <div class="muted" style="font-size:12px;margin-top:6px" id="dMeta"></div>
+        </div>
+        <div class="split" id="dSplit"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="filters">
+        <div class="field">
+          <span>Agent</span>
+          <select id="dAgentSel"></select>
+        </div>
+        <div class="field">
+          <span>Day</span>
+          <select id="dDaySel"></select>
+        </div>
+        <div class="spacer"></div>
+        <span class="retention">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+          Timeline &amp; change log kept for the <b>last 30 days</b> · daily totals kept for <b>1 year</b>
+        </span>
+      </div>
+    </div>
+
+    <div id="detailBody"></div>
+  </section>
+
+  <!-- ======================= REASONS ======================= -->
+  <section class="screen" id="screen-reasons">
+    <div class="card">
+      <div class="filters">
+        <div class="field">
+          <span>Scope</span>
+          <div class="seg" id="scopeSeg">
+            <button data-s="board" class="on">All teams on this wallboard</button>
+            <button data-s="team">Support Tier 1</button>
+          </div>
+        </div>
+        <div class="field">
+          <span>Period</span>
+          <div class="range-display">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+            <span>Mon 23 Nov – Sun 29 Nov 2026</span>
+          </div>
+        </div>
+        <div class="spacer"></div>
+        <span class="retention">From daily summaries · any range in the last <b>1 year</b></span>
+      </div>
+    </div>
+    <div class="kpis" id="rKpis"></div>
+    <div class="br-grid">
+      <div class="card" style="grid-column: 1 / -1">
+        <div class="card-title">
+          <h3 class="h3">Busy reasons</h3>
+          <span class="muted" style="font-size:12px">"On a call" is left out here; it has its own column on the team summary</span>
+        </div>
+        <div class="tbl-wrap"><table id="busyTable"></table></div>
+      </div>
+      <div class="card" style="grid-column: 1 / -1">
+        <div class="card-title">
+          <h3 class="h3">Offline reasons</h3>
+          <span class="muted" style="font-size:12px">Offline time with no reason in the event is shown as "No reason given"</span>
+        </div>
+        <div class="tbl-wrap"><table id="offlineTable"></table></div>
+      </div>
+      <div class="card">
+        <div class="card-title">
+          <h3 class="h3">Busy time by team</h3>
+        </div>
+        <div id="teamMix"></div>
+        <div class="reason-colors" id="teamMixLegend" style="margin-top:8px"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">
+          <h3 class="h3">Longest average busy stretch</h3>
+          <span class="muted" style="font-size:12px">per agent, excluding calls</span>
+        </div>
+        <div id="topAgents"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ======================= STATUS REASONS (ADMIN) ======================= -->
+  <section class="screen" id="screen-catalogue">
+    <div class="card">
+      <div class="card-title" style="margin-bottom:6px">
+        <h3 class="h3">Status reasons <span class="admin-tag">Admin only</span></h3>
+        <span class="muted" style="font-size:12px" id="catCount"></span>
+      </div>
+      <p class="muted" style="margin:0;font-size:13px;max-width:900px">
+        Collected automatically: the first time a new reason code appears in an agent's availability event it is added here, so nothing needs entering by hand.
+        Admins can change how a reason is shown in reports, correct whether it is set by the system or by the agent (only agent changes count toward rapid toggles), or hide it.
+        The change log always keeps the label the event had at the time.
+      </p>
+    </div>
+    <div class="card">
+      <div class="tbl-wrap"><table id="catTable"></table></div>
+    </div>
+  </section>
+</main>
+
+<div class="tooltip" id="tt"></div>
+
+<script>
+/* ===================================================================
+   Sample data — static, illustrative only. No API, no database.
+   =================================================================== */
+const BOARD_TEAMS = ["Support Tier 1", "Escalations"];
+
+// Reason catalogue, as auto-collected from user.availability.updated events.
+// parent = top-level status; source = who sets it (System rule or Agent choice).
+const REASONS = [
+  { code: "busyOnACall",     label: "On a call",          parent: "busy",    source: "System", color: "var(--c-oncall)", first: "2026-10-30", last: "2026-11-30" },
+  { code: "wrapUp",          label: "Wrap-up",            parent: "busy",    source: "System", color: "#b45309", first: "2026-10-30", last: "2026-11-30" },
+  { code: "lunch",           label: "Lunch break",        parent: "busy",    source: "Agent",  color: "#f59e0b", first: "2026-10-30", last: "2026-11-30", was: "Lunch" },
+  { code: "personalTime",    label: "Personal time",      parent: "busy",    source: "Agent",  color: "#fbbf24", first: "2026-10-30", last: "2026-11-30" },
+  { code: "preCallResearch", label: "Pre-call research",  parent: "busy",    source: "Agent",  color: "#d97706", first: "2026-11-02", last: "2026-11-30" },
+  { code: "training",        label: "Training",           parent: "busy",    source: "Agent",  color: "#fcd34d", first: "2026-10-31", last: "2026-11-27" },
+  { code: "meeting",         label: "Meeting",            parent: "busy",    source: "Agent",  color: "#ca8a04", first: "2026-10-30", last: "2026-11-27" },
+  { code: "adminWork",       label: "Admin work",         parent: "busy",    source: "Agent",  color: "#fb923c", first: "2026-10-30", last: "2026-11-30" },
+  { code: "coaching",        label: "Coaching session",   parent: "busy",    source: "Agent",  color: "#eab308", first: "2026-11-04", last: "2026-11-26", displayAs: "1:1 coaching" },
+  { code: "callbackQueue",   label: "Callback queue",     parent: "busy",    source: "Agent",  color: "#f97316", first: "2026-11-03", last: "2026-11-27" },
+  { code: "itIssue",         label: "IT issue",           parent: "busy",    source: "Agent",  color: "#92400e", first: "2026-11-09", last: "2026-11-25" },
+  { code: "socialShift",     label: "Social media shift", parent: "busy",    source: "Agent",  color: "#fde68a", first: "2026-11-12", last: "2026-11-12" },
+  { code: "testReason",      label: "test do not use",    parent: "busy",    source: "Agent",  color: "#a1a1aa", first: "2026-11-18", last: "2026-11-18", hidden: true },
+  { code: "offlineHours",    label: "After hours",        parent: "offline", source: "System", color: "var(--c-offline)", first: "2026-10-30", last: "2026-11-30" },
+  { code: "dayOff",          label: "Day off",            parent: "offline", source: "Agent",  color: "var(--c-offline)", first: "2026-11-06", last: "2026-11-27" },
+  { code: "sickLeave",       label: "Sick leave",         parent: "offline", source: "Agent",  color: "var(--c-offline)", first: "2026-11-11", last: "2026-11-24" },
+  { code: "holiday",         label: "Public holiday",     parent: "offline", source: "System", color: "var(--c-offline)", first: "2026-11-29", last: "2026-11-29", isNew: true },
+];
+const R = Object.fromEntries(REASONS.map(r => [r.code, r]));
+const shown = (code) => R[code] ? (R[code].displayAs || R[code].label) : code;
+
+// Week of Mon 23 Nov – Sun 29 Nov 2026. % values are share of logged-in time.
+// busy = Busy with any reason other than "On a call" (wrap-up included).
+const AGENTS = [
+  { id: "a1",  name: "Sarah Barrow",    teams: ["Support Tier 1", "Escalations"], logged: 36.5, available: 62, oncall: 22, busy: 16, offline: 4.1, reason: "personalTime",  toggles: 9,  missed: 14 },
+  { id: "a2",  name: "Leon Coertzen",   teams: ["Support Tier 1"], logged: 38.2, available: 65, oncall: 26, busy: 9,  offline: 1.9, reason: "lunch",         toggles: 0,  missed: 6 },
+  { id: "a3",  name: "Maya Patel",      teams: ["Support Tier 1"], logged: 40.0, available: 74, oncall: 18, busy: 8,  offline: 2.1, reason: "training",      toggles: 1,  missed: 3 },
+  { id: "a4",  name: "David Chen",      teams: ["Support Tier 1"], logged: 36.9, available: 58, oncall: 30, busy: 12, offline: 4.2, reason: "preCallResearch", toggles: 0, missed: 9 },
+  { id: "a5",  name: "Elena Rodriguez", teams: ["Support Tier 1"], logged: 42.2, available: 81, oncall: 12, busy: 7,  offline: 0.6, reason: "lunch",         toggles: 12, missed: 21 },
+  { id: "a6",  name: "Marcus Thorne",   teams: ["Support Tier 1"], logged: 37.8, available: 64, oncall: 25, busy: 11, offline: 2.2, reason: "coaching",      toggles: 0,  missed: 5 },
+  { id: "a7",  name: "Ananya Singh",    teams: ["Support Tier 1"], logged: 40.5, available: 70, oncall: 19, busy: 11, offline: 1.1, reason: "callbackQueue", toggles: 2,  missed: 4 },
+  { id: "a8",  name: "Oliver Smith",    teams: ["Support Tier 1"], logged: 35.0, available: 55, oncall: 27, busy: 18, offline: 5.0, reason: "personalTime",  toggles: 3,  missed: 11 },
+  { id: "a9",  name: "Hanna Weber",     teams: ["Support Tier 1"], logged: 39.6, available: 68, oncall: 22, busy: 10, offline: 1.4, reason: "lunch",         toggles: 0,  missed: 2 },
+  { id: "a10", name: "Toby Johnson",    teams: ["Support Tier 1"], logged: 36.2, available: 60, oncall: 25, busy: 15, offline: 2.0, reason: "itIssue",       toggles: 4,  missed: 8 },
+  { id: "a11", name: "Grace Liu",       teams: ["Escalations"],    logged: 38.9, available: 57, oncall: 31, busy: 12, offline: 1.6, reason: "preCallResearch", toggles: 0, missed: 7 },
+  { id: "a12", name: "Jonas Becker",    teams: ["Escalations"],    logged: 34.4, available: 52, oncall: 29, busy: 19, offline: 3.8, reason: "meeting",       toggles: 1,  missed: 10 },
+  { id: "a13", name: "Priya Nair",      teams: ["Support Tier 1"], noActivity: true },
+];
+// Previous period (16–22 Nov) averages for the change indicators
+const PREV = { available: 63.6, oncall: 23.1, busy: 13.4, missed: 93 };
+
+// Per-day distribution (share of 08:00–18:00 tracked window)
+const DAYS = [
+  { key: "Mon", date: "23 Nov", available: 54, oncall: 21, busy: 11, offline: 14, nodata: 0, hrs: 94.6 },
+  { key: "Tue", date: "24 Nov", available: 57, oncall: 19, busy: 10, offline: 14, nodata: 0, hrs: 95.8 },
+  { key: "Wed", date: "25 Nov", available: 49, oncall: 22, busy: 13, offline: 10, nodata: 6, hrs: 91.2, note: "35 min recording gap (server unavailable 13:05–13:40)" },
+  { key: "Thu", date: "26 Nov", available: 58, oncall: 18, busy: 10, offline: 14, nodata: 0, hrs: 97.0 },
+  { key: "Fri", date: "27 Nov", available: 52, oncall: 17, busy: 13, offline: 18, nodata: 0, hrs: 84.7 },
+  { key: "Sat", date: "28 Nov", empty: true },
+  { key: "Sun", date: "29 Nov", empty: true },
+];
+
+const STATUS = {
+  available: { label: "Available", sw: "sw-available", badge: "b-available" },
+  oncall:    { label: "Busy",      sw: "sw-oncall",    badge: "b-oncall" },
+  busy:      { label: "Busy",      sw: "sw-busy",      badge: "b-busy" },
+  offline:   { label: "Offline",   sw: "sw-offline",   badge: "b-offline" },
+  nodata:    { label: "No data",   sw: "sw-nodata",    badge: "b-nodata" },
+};
+
+/* ===================== helpers ===================== */
+const $ = (s) => document.querySelector(s);
+const initials = (n) => n.split(" ").map(p => p[0]).join("").slice(0, 2).toUpperCase();
+const fmtH = (h) => h.toFixed(1) + "h";
+function fmtDur(sec) {
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  if (h) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m) return `${m}m ${String(s).padStart(2, "0")}s`;
+  return `${s}s`;
+}
+function fmtClock(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.floor(sec % 60);
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+const fmtDate = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function hashStr(s) { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+const esc = (s) => s.replace(/"/g, "&quot;");
+const tt = $("#tt");
+function showTip(e, html) { tt.innerHTML = html; tt.style.display = "block"; moveTip(e); }
+function moveTip(e) { const x = Math.min(e.clientX + 14, window.innerWidth - 300); tt.style.left = x + "px"; tt.style.top = (e.clientY + 14) + "px"; }
+function hideTip() { tt.style.display = "none"; }
+function bindTips(root) {
+  root.querySelectorAll("[data-tip]").forEach(el => {
+    el.addEventListener("mouseenter", e => showTip(e, el.dataset.tip));
+    el.addEventListener("mousemove", moveTip);
+    el.addEventListener("mouseleave", hideTip);
+  });
+}
+const srcBadge = (s) => `<span class="src ${s.toLowerCase()}">${s}</span>`;
+
+/* ===================== navigation & theme ===================== */
+const SCREENS = ["summary", "detail", "reasons", "catalogue"];
+function go(screen) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.toggle("active", s.id === "screen-" + screen));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.screen === screen));
+  window.scrollTo({ top: 0 });
+  hideTip();
+}
+document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => go(t.dataset.screen)));
+document.querySelectorAll("[data-go]").forEach(b => b.addEventListener("click", () => go(b.dataset.go)));
+
+const SUN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const MOON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
+function paintTheme() { $("#themeBtn").innerHTML = document.documentElement.classList.contains("dark") ? SUN : MOON; }
+$("#themeBtn").addEventListener("click", () => { document.documentElement.classList.toggle("dark"); paintTheme(); });
+paintTheme();
+
+/* ===================== TEAM SUMMARY ===================== */
+const filt = { team: "", agent: "", status: "" };
+let sort = { key: "available", dir: -1 };
+
+const COLS = [
+  { key: "name",      label: "Agent",              num: false },
+  { key: "logged",    label: "Logged in",          num: true },
+  { key: "available", label: "Available %",        num: true, status: "available" },
+  { key: "oncall",    label: "On a call %",        num: true, status: "oncall" },
+  { key: "busy",      label: "Busy (other) %",     num: true, status: "busy" },
+  { key: "offline",   label: "Offline",            num: true, status: "offline" },
+  { key: "reason",    label: "Top busy reason",    num: false },
+  { key: "toggles",   label: "Rapid toggles",      num: true },
+  { key: "missed",    label: "Missed offers",      num: true },
+];
+
+const visibleAgents = () => AGENTS.filter(a => (!filt.team || a.teams.includes(filt.team)) && (!filt.agent || a.id === filt.agent));
+const activeVisible = () => visibleAgents().filter(a => !a.noActivity);
+function avg(key) { const xs = activeVisible(); const w = xs.reduce((s, a) => s + a.logged, 0); return w ? xs.reduce((s, a) => s + a[key] * a.logged, 0) / w : 0; }
+
+function renderKpis() {
+  const scale = activeVisible().length / AGENTS.filter(a => !a.noActivity).length;
+  const tiles = [
+    { k: "available", label: "Avg % Available",       color: "var(--c-available)", goodUp: true,  v: avg("available"), prev: PREV.available, pct: true },
+    { k: "oncall",    label: "Avg % On a call",       color: "var(--c-oncall)",    goodUp: true,  v: avg("oncall"),    prev: PREV.oncall,    pct: true },
+    { k: "busy",      label: "Avg % Busy (other)",    color: "var(--c-busy)",      goodUp: false, v: avg("busy"),      prev: PREV.busy,      pct: true },
+    { k: "missed",    label: "Missed offers",         color: "var(--c-flag)",      goodUp: false, v: activeVisible().reduce((s, a) => s + a.missed, 0), prev: Math.round(PREV.missed * scale), pct: false },
+  ];
+  $("#kpis").innerHTML = tiles.map(t => {
+    const d = t.v - t.prev;
+    const good = t.goodUp ? d >= 0 : d <= 0;
+    const cls = Math.abs(d) < 0.05 ? "flat" : good ? "up" : "down";
+    const arrow = d >= 0 ? "▲" : "▼";
+    const val = t.pct ? t.v.toFixed(1) + "%" : String(t.v);
+    const dtxt = t.pct ? `${Math.abs(d).toFixed(1)} pts` : `${Math.abs(d)}`;
+    const prev = t.pct ? t.prev.toFixed(1) + "%" : t.prev;
+    return `<div class="card kpi" style="--accent:${t.color}">
+      <div class="row"><span class="label">${t.label}</span><span class="delta ${cls}">${arrow} ${dtxt}</span></div>
+      <div class="val">${val}</div>
+      <div class="sub">vs ${prev} previous 7 days</div>
+    </div>`;
+  }).join("");
+}
+
+function renderDays() {
+  const keys = ["available", "oncall", "busy", "offline", "nodata"];
+  const names = { available: "Available", oncall: "On a call", busy: "Busy · other reasons", offline: "Offline", nodata: "No data" };
+  $("#daybars").innerHTML = DAYS.map(d => {
+    if (d.empty) return `<div class="dayrow"><div class="d">${d.key}<small>${d.date}</small></div><div class="empty-day">No activity recorded</div><div class="tot">—</div></div>`;
+    const segs = keys.filter(k => d[k] > 0).map(k => {
+      const tip = `<div class="tt-h">${d.key} ${d.date} · ${names[k]}</div>${d[k]}% of tracked time${k === "nodata" && d.note ? `<br><span class="muted">${d.note}</span>` : ""}`;
+      return `<div class="${STATUS[k].sw} ${filt.status === k ? "hl" : ""}" style="width:${d[k]}%" data-tip="${esc(tip)}"></div>`;
+    }).join("");
+    return `<div class="dayrow"><div class="d">${d.key}<small>${d.date}</small></div><div class="stack ${filt.status ? "dim" : ""}">${segs}</div><div class="tot tabnum">${d.hrs.toFixed(1)}h</div></div>`;
+  }).join("");
+  bindTips($("#daybars"));
+}
+
+function renderTable() {
+  $("#agentHead").innerHTML = COLS.map(c => {
+    const sorted = sort.key === c.key;
+    const hl = c.status && filt.status === c.status ? "hl" : "";
+    return `<th class="sortable ${c.num ? "num" : ""} ${sorted ? "sorted" : ""} ${hl}" data-k="${c.key}">${c.label}<span class="arrow">${sorted ? (sort.dir < 0 ? "↓" : "↑") : "↕"}</span></th>`;
+  }).join("");
+  $("#agentHead").querySelectorAll("th").forEach(th => th.addEventListener("click", () => {
+    const k = th.dataset.k;
+    sort = sort.key === k ? { key: k, dir: -sort.dir } : { key: k, dir: k === "name" || k === "reason" ? 1 : -1 };
+    renderTable();
+  }));
+
+  const rows = [...visibleAgents()].sort((a, b) => {
+    if (a.noActivity !== b.noActivity) return a.noActivity ? 1 : -1;
+    let x = a[sort.key], y = b[sort.key];
+    if (sort.key === "reason") { x = shown(x); y = shown(y); }
+    if (typeof x === "string") return x.localeCompare(y) * sort.dir;
+    return ((x ?? 0) - (y ?? 0)) * sort.dir;
+  });
+
+  const pct = (a, k) => {
+    const hl = filt.status === k ? "hl" : "";
+    return `<td class="num ${hl}"><div class="pctcell"><span>${a[k]}%</span><div class="minibar"><div class="${STATUS[k].sw}" style="width:${a[k]}%"></div></div></div></td>`;
+  };
+  $("#agentBody").innerHTML = rows.map(a => {
+    const teams = a.teams.length > 1 ? `<span class="muted" style="font-size:11px;margin-left:6px">${a.teams.length} teams</span>` : "";
+    if (a.noActivity) {
+      return `<tr class="noact"><td><div class="agent-cell"><div class="avatar">${initials(a.name)}</div>${a.name}</div></td>
+        <td colspan="8"><span class="noact-badge">No activity recorded in this period · on the team roster, but no status changes</span></td></tr>`;
+    }
+    return `<tr class="click" data-id="${a.id}">
+      <td><div class="agent-cell"><div class="avatar">${initials(a.name)}</div><span style="font-weight:500">${a.name}</span>${teams}</div></td>
+      <td class="num">${fmtH(a.logged)}</td>
+      ${pct(a, "available")}${pct(a, "oncall")}${pct(a, "busy")}
+      <td class="num ${filt.status === "offline" ? "hl" : ""}">${fmtH(a.offline)}</td>
+      <td><span class="badge b-busy">${shown(a.reason)}</span></td>
+      <td class="num">${a.toggles ? `<span class="flagnum">${a.toggles}</span>` : `<span class="zero">0</span>`}</td>
+      <td class="num">${a.missed}</td>
+    </tr>`;
+  }).join("");
+  $("#agentBody").querySelectorAll("tr.click").forEach(tr => tr.addEventListener("click", () => openAgent(tr.dataset.id)));
+  $("#tblCount").textContent = `Showing ${rows.length} agents · ${rows.filter(a => !a.noActivity).length} with activity · logged in = Available + Busy (all reasons)`;
+}
+
+function fillAgentSel() {
+  const cur = filt.agent;
+  $("#agentSel").innerHTML = `<option value="">All agents</option>` + AGENTS.filter(a => !filt.team || a.teams.includes(filt.team)).map(a => `<option value="${a.id}">${a.name}</option>`).join("");
+  if (AGENTS.some(a => a.id === cur && (!filt.team || a.teams.includes(filt.team)))) $("#agentSel").value = cur; else filt.agent = "";
+}
+fillAgentSel();
+$("#teamSel").addEventListener("change", e => { filt.team = e.target.value; fillAgentSel(); renderKpis(); renderTable(); });
+$("#agentSel").addEventListener("change", e => { filt.agent = e.target.value; renderKpis(); renderTable(); });
+$("#statusSel").addEventListener("change", e => { filt.status = e.target.value; renderDays(); renderTable(); });
+document.querySelectorAll("#presetSeg button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("#presetSeg button").forEach(x => x.classList.toggle("on", x === b));
+  const labels = { today: "Mon 30 Nov 2026", week: "Mon 30 Nov – Sun 6 Dec 2026", month: "1 Nov – 30 Nov 2026", custom: "Mon 23 Nov – Sun 29 Nov 2026" };
+  $("#rangeDisplay span").textContent = labels[b.dataset.p] + (b.dataset.p === "custom" ? "" : "  (sample data unchanged)");
+}));
+
+renderKpis(); renderDays(); renderTable();
+
+/* ===================== AGENT DAY DETAIL ===================== */
+// Days in the detail picker. Timeline + log only exist for the last 30 days.
+const DETAIL_DAYS = [
+  { key: "2026-11-27", label: "Fri 27 Nov 2026" },
+  { key: "2026-11-26", label: "Thu 26 Nov 2026" },
+  { key: "2026-11-25", label: "Wed 25 Nov 2026", gap: [13 * 3600 + 5 * 60, 13 * 3600 + 40 * 60] },
+  { key: "2026-11-24", label: "Tue 24 Nov 2026" },
+  { key: "2026-11-23", label: "Mon 23 Nov 2026" },
+  { key: "2026-10-26", label: "Mon 26 Oct 2026 (35 days ago)", expired: true },
+];
+const T0 = 8 * 3600, T1 = 18 * 3600;
+let detail = { agent: "a1", day: "2026-11-25" };
+
+$("#dAgentSel").innerHTML = AGENTS.map(a => `<option value="${a.id}">${a.name}${a.noActivity ? " (no activity)" : ""}</option>`).join("");
+$("#dDaySel").innerHTML = DETAIL_DAYS.map(d => `<option value="${d.key}">${d.label}</option>`).join("");
+$("#dAgentSel").addEventListener("change", e => { detail.agent = e.target.value; renderDetail(); });
+$("#dDaySel").addEventListener("change", e => { detail.day = e.target.value; renderDetail(); });
+
+function openAgent(id) { detail.agent = id; $("#dAgentSel").value = id; renderDetail(); go("detail"); }
+
+// Deterministic generator: a believable day of status segments for an agent.
+// Each segment = one user.availability.updated event (status + optional reason code).
+function genDay(agent, dayKey, gap) {
+  const rnd = mulberry32(hashStr(agent.id + dayKey));
+  const Rn = (a, b) => a + rnd() * (b - a);
+  const pick = (xs) => xs[Math.floor(rnd() * xs.length)];
+  const segs = [];
+  let t = T0;
+  const push = (status, dur, extra = {}) => { const s = { start: t, end: Math.min(t + dur, T1), status, source: "Agent", ...extra }; segs.push(s); t = s.end; };
+
+  push("offline", Rn(10, 32) * 60, { reason: "offlineHours", source: "System" });
+  const rapidWanted = agent.id === "a1" ? 3 : Math.min(3, Math.round(agent.toggles / 5 + rnd() * 0.8));
+  let rapids = 0, lunch = false, sysToggle = agent.id === "a1" ? false : true;
+  const rapidAt = Array.from({ length: rapidWanted }, (_, i) => 9.5 * 3600 + (i + 0.3 + rnd() * 0.5) * (7.5 * 3600 / Math.max(1, rapidWanted)))
+    .map(x => (gap && x > gap[0] - 1800 && x < gap[1] + 600) ? gap[1] + 2700 : x);
+  const reasonPool = [agent.reason, agent.reason, "personalTime", "adminWork", "preCallResearch", "callbackQueue"];
+  const end = T1 - Rn(25, 45) * 60;
+  while (t < end) {
+    if (!lunch && t > 12 * 3600 + Rn(-15, 30) * 60) {
+      push("available", Rn(1, 4) * 60);
+      push("busy", Rn(40, 60) * 60, { reason: "lunch" }); lunch = true; continue;
+    }
+    if (rapids < rapidWanted && t >= rapidAt[rapids]) {
+      push("available", Rn(2, 8) * 60);
+      push("offline", Rn(18, 52), { flag: "rapid" });
+      rapids++; continue;
+    }
+    if (!sysToggle && t > 10 * 3600) {
+      push("available", Rn(3, 8) * 60);
+      push("offline", Rn(25, 45), { reason: "offlineHours", source: "System", sysShort: true });
+      push("available", Rn(2, 6) * 60, { source: "System" });
+      sysToggle = true; continue;
+    }
+    const r = rnd();
+    if (r < 0.68) {
+      push("available", Rn(4, 16) * 60, { note: rnd() < 0.5 ? "includes ringing" : "" });
+      push("oncall", Rn(3, 11) * 60, { reason: "busyOnACall", source: "System" });
+      push("busy", Rn(0.5, 2.5) * 60, { reason: "wrapUp", source: "System" });
+    } else if (r < 0.8) {
+      push("busy", Rn(4, 14) * 60, { reason: pick(reasonPool) });
+    } else {
+      push("available", Rn(10, 25) * 60);
+    }
+  }
+  push("offline", T1 - t, { reason: "offlineHours", source: "System" });
+
+  if (!gap) return segs;
+  // Cut a "No data" window into the day (the server was down).
+  const out = [];
+  for (const s of segs) {
+    if (s.end <= gap[0] || s.start >= gap[1]) { out.push(s); continue; }
+    if (s.start < gap[0]) out.push({ ...s, end: gap[0], cut: true });
+    if (!out.some(o => o.status === "nodata")) out.push({ start: gap[0], end: gap[1], status: "nodata", source: "—", note: "Recording gap: server unavailable, state unknown" });
+    if (s.end > gap[1]) out.push({ ...s, start: gap[1], note: "State picked up from the next event after the gap", flag: undefined });
+  }
+  return out;
+}
+
+function splitOf(segs) {
+  const tot = { available: 0, oncall: 0, busy: 0, offline: 0, nodata: 0 };
+  segs.forEach(s => tot[s.status] += s.end - s.start);
+  const logged = tot.available + tot.oncall + tot.busy;
+  return { tot, logged };
+}
+
+function segColor(s) {
+  if (s.status === "busy" && s.reason && R[s.reason]) return `background:${R[s.reason].color}`;
+  return "";
+}
+
+function renderDetail() {
+  const a = AGENTS.find(x => x.id === detail.agent);
+  const day = DETAIL_DAYS.find(d => d.key === detail.day);
+  $("#crumbName").textContent = a.name;
+  $("#dName").textContent = a.name;
+  $("#dAvatar").textContent = initials(a.name);
+  $("#dTeams").innerHTML = a.teams.map(t => `<span class="team-chip">${t}</span>`).join("") + (a.teams.length > 1 ? `<span class="muted" style="font-size:11px">one timeline, counted once</span>` : "");
+  $("#dDaySel").value = day.key;
+
+  if (a.noActivity) {
+    $("#dMeta").textContent = `${day.label} · Spoke user ID 4f1c…${a.id}`;
+    $("#dSplit").innerHTML = "";
+    $("#detailBody").innerHTML = `<div class="card"><div class="retired"><h4>No activity recorded</h4><p>${a.name} was on the team roster that day but had no availability changes. They stay listed so a missing shift is visible rather than hidden.</p></div></div>`;
+    return;
+  }
+
+  if (day.expired) {
+    const s = { available: a.available, oncall: a.oncall, busy: a.busy };
+    $("#dMeta").textContent = `${day.label} · Logged in 7h 26m · Offline 0h 52m · from daily summary`;
+    $("#dSplit").innerHTML = splitTiles(s);
+    $("#detailBody").innerHTML = `<div class="card">
+      <div class="retired">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="color:var(--muted-fg)"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+        <h4>Detailed timeline no longer available for this day</h4>
+        <p>The status change log is kept for the last 30 days. The day's totals above come from the daily summary, which is kept for 1 year, so team and reason reports for this day still work.</p>
+        <div style="margin-top:14px"><button class="btn" onclick="detail.day='2026-11-25';renderDetail()">Jump to Wed 25 Nov</button></div>
+      </div></div>`;
+    return;
+  }
+
+  const segs = genDay(a, day.key, day.gap);
+  const { tot, logged } = splitOf(segs);
+  const pct = (k) => logged ? Math.round(tot[k] / logged * 100) : 0;
+  const rapidCount = segs.filter(s => s.flag === "rapid").length;
+  $("#dMeta").textContent = `${day.label} · Logged in ${fmtDur(logged)} · Offline ${fmtDur(tot.offline)}${tot.nodata ? ` · No data ${fmtDur(tot.nodata)}` : ""}`;
+  $("#dSplit").innerHTML = splitTiles({ available: pct("available"), oncall: pct("oncall"), busy: pct("busy") });
+
+  // Timeline
+  const W = T1 - T0;
+  const segHtml = segs.map(s => {
+    const st = STATUS[s.status];
+    const left = (s.start - T0) / W * 100, width = (s.end - s.start) / W * 100;
+    const lbl = s.status === "nodata" ? "No data" : (s.status === "busy" && width > 6 ? shown(s.reason) : "");
+    const head = s.status === "nodata" ? "No data" : `${st.label}${s.reason ? " · " + shown(s.reason) : ""}`;
+    const tip = `<div class="tt-h">${head}</div>${fmtClock(s.start)} – ${fmtClock(s.end)} (${fmtDur(s.end - s.start)})<br><span class="muted">${s.reason ? `<span class='mono'>${s.reason}</span> · ` : ""}${s.source === "—" ? "" : "Set by " + s.source}${s.note ? " · " + s.note : ""}</span>`;
+    return `<div class="seg-t ${s.status === "nodata" ? "nodata" : st.sw}" style="left:${left}%;width:${width}%;${segColor(s)}" data-tip="${esc(tip)}">${lbl ? `<span class="lbl">${lbl}</span>` : ""}</div>`;
+  }).join("");
+  const markers = segs.filter(s => s.flag === "rapid" || s.sysShort).map(s => {
+    const left = (s.start - T0) / W * 100;
+    const tip = s.flag === "rapid"
+      ? `<div class="tt-h" style="color:var(--c-flag)">Rapid toggle</div>Offline ${fmtClock(s.start)} → Available after ${fmtDur(s.end - s.start)} (threshold 60s)<br><span class="muted">Set by the agent, so it counts</span>`
+      : `<div class="tt-h">Short offline, not flagged</div>${fmtDur(s.end - s.start)} offline at ${fmtClock(s.start)}<br><span class="muted">Set by a system rule (offlineHours), so it doesn't count</span>`;
+    return `<div class="marker ${s.flag === "rapid" ? "" : "sys"}" style="left:${left}%" data-tip="${esc(tip)}"><div class="tri"></div><div class="line"></div></div>`;
+  }).join("");
+  const axis = [];
+  for (let h = 8; h <= 18; h++) axis.push(`<span style="left:${(h - 8) / 10 * 100}%">${String(h).padStart(2, "0")}:00</span>`);
+
+  // Busy reasons used this day (for the legend + breakdown), excluding On a call
+  const reasons = {};
+  segs.filter(s => s.status === "busy").forEach(s => { (reasons[s.reason] ||= { n: 0, t: 0 }); reasons[s.reason].n++; reasons[s.reason].t += s.end - s.start; });
+  const rList = Object.entries(reasons).sort((x, y) => y[1].t - x[1].t);
+  const rMax = Math.max(1, ...rList.map(r => r[1].t));
+
+  // Log (newest first)
+  const logRows = [...segs].reverse().map(s => {
+    const st = STATUS[s.status];
+    const cls = s.flag === "rapid" ? "row-flag" : s.status === "nodata" ? "row-gap" : "";
+    const src = s.source === "—" ? `<span class="muted">—</span>` : srcBadge(s.source);
+    let flag = "";
+    if (s.flag === "rapid") flag = `<span class="flag">Rapid toggle</span>`;
+    else if (s.sysShort) flag = `<span class="flag soft" title="Set by a system rule">Not flagged · system</span>`;
+    else if (s.status === "nodata") flag = `<span class="flag soft">Recording gap</span>`;
+    const reasonCell = s.reason
+      ? `<div class="reason-cell"><span>${shown(s.reason)}</span><span class="code">${s.reason}</span></div>`
+      : (s.note ? `<span class="muted">${s.note}</span>` : `<span class="muted">—</span>`);
+    return `<tr class="${cls}">
+      <td class="mono tabnum">${fmtClock(s.start)}</td>
+      <td><span class="badge ${st.badge}">${st.label}</span></td>
+      <td>${reasonCell}</td>
+      <td class="num mono">${fmtDur(s.end - s.start)}</td>
+      <td>${src}</td>
+      <td>${flag}</td>
+    </tr>`;
+  }).join("");
+
+  const reasonHtml = rList.length ? rList.map(([code, v]) => `<div class="reason-row"><div class="top"><b><i class="swatch" style="background:${R[code].color}"></i>${shown(code)} ${srcBadge(R[code].source)}</b><span class="tabnum">${fmtDur(v.t)} · ${v.n}×</span></div><div class="reason-bar"><div style="width:${v.t / rMax * 100}%;background:${R[code].color}"></div></div></div>`).join("") : `<p class="muted">No busy time this day.</p>`;
+
+  $("#detailBody").innerHTML = `
+    <div class="card">
+      <div class="card-title">
+        <h3 class="h3">Status timeline <span class="retention" style="text-transform:none;letter-spacing:0">Last 30 days only</span></h3>
+        <div class="legend">
+          <span><i class="sw-available"></i>Available</span><span><i class="sw-oncall"></i>On a call</span>
+          <span><i class="sw-busy"></i>Busy (shade per reason)</span><span><i class="sw-offline"></i>Offline</span><span><i class="sw-nodata"></i>No data</span>
+          <span><i style="background:var(--c-flag);width:3px"></i>Rapid toggle</span>
+        </div>
+      </div>
+      <div class="timeline-wrap">
+        ${markers}
+        <div class="timeline">${segHtml}</div>
+        <div class="axis">${axis.join("")}</div>
+      </div>
+      <div class="reason-colors" style="margin-top:10px">${rList.map(([code]) => `<span><i style="background:${R[code].color}"></i>${shown(code)}</span>`).join("")}</div>
+    </div>
+    <div class="detail-grid">
+      <div class="card">
+        <div class="card-title">
+          <h3 class="h3">Status change log <span class="retention" style="text-transform:none;letter-spacing:0">Last 30 days only</span></h3>
+          <span class="muted" style="font-size:12px">${segs.length} changes · newest first · ordered by the event's own time</span>
+        </div>
+        <div class="tbl-wrap log-scroll">
+          <table>
+            <thead><tr><th>Time</th><th>Status</th><th>Reason · code</th><th class="num">Duration</th><th>Set by</th><th>Flag</th></tr></thead>
+            <tbody>${logRows}</tbody>
+          </table>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <div class="card">
+          <div class="card-title"><h3 class="h3">Busy reason breakdown</h3><span class="muted tabnum" style="font-size:12px">${fmtDur(tot.busy)} · excl. calls</span></div>
+          ${reasonHtml}
+        </div>
+        ${rapidCount ? `<div class="card callout">
+          <h4><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg>${rapidCount} rapid toggle${rapidCount > 1 ? "s" : ""} today</h4>
+          <p>Went offline and back to available within 60 seconds. Only changes the agent made count; changes set by a system rule (like after-hours ending) are ignored.</p>
+          <p class="muted" style="font-size:12px;margin:0">${a.toggles} this week · threshold set by admins</p>
+        </div>` : ""}
+        <div class="card">
+          <h3 class="h3" style="margin-bottom:10px">Who set each change</h3>
+          ${["Agent", "System"].map(t => { const n = segs.filter(s => s.source === t).length; return `<div class="teamrow" style="grid-template-columns:70px 1fr 30px;margin-bottom:6px">${srcBadge(t)}<div class="reason-bar"><div style="width:${n / segs.length * 100}%;background:var(--muted-fg)"></div></div><span class="tabnum muted" style="text-align:right">${n}</span></div>`; }).join("")}
+          <p class="muted" style="font-size:12px;margin:8px 0 0">Worked out from the reason code, using the System / Agent setting in Status reasons.</p>
+        </div>
+      </div>
+    </div>`;
+  bindTips($("#detailBody"));
+}
+
+function splitTiles(s) {
+  const items = [["available", "Available", "var(--c-available)"], ["oncall", "On a call", "var(--c-oncall)"], ["busy", "Busy (other)", "var(--c-busy)"]];
+  return items.map(([k, l, c]) => `<div><div class="label" style="font-size:10px">${l}</div><div class="v" style="color:${c}">${s[k]}%</div><div class="s">of logged-in time</div></div>`).join("");
+}
+
+renderDetail();
+
+/* ===================== REASONS ===================== */
+// n = count, avg = average seconds, agents = agents who used it
+const REASON_DATA = {
+  board: {
+    agentsTotal: 13,
+    rows: {
+      wrapUp:          { n: 1486, avg: 95,  agents: 12 },
+      lunch:           { n: 56,  avg: 47 * 60 + 50, agents: 12 },
+      personalTime:    { n: 104, avg: 10 * 60 + 40, agents: 12 },
+      preCallResearch: { n: 71,  avg: 6 * 60 + 15,  agents: 6 },
+      training:        { n: 14,  avg: 38 * 60 + 5,  agents: 7 },
+      meeting:         { n: 18,  avg: 26 * 60 + 30, agents: 8 },
+      adminWork:       { n: 39,  avg: 12 * 60 + 20, agents: 9 },
+      coaching:        { n: 13,  avg: 30 * 60 + 20, agents: 7 },
+      callbackQueue:   { n: 19,  avg: 16 * 60 + 40, agents: 3 },
+      itIssue:         { n: 8,   avg: 19 * 60 + 5,  agents: 5 },
+      socialShift:     { n: 0,   avg: 0,            agents: 0 },
+      offlineHours:    { n: 61,  avg: 14 * 3600 + 20 * 60, agents: 12 },
+      dayOff:          { n: 3,   avg: 9 * 3600 + 30 * 60,  agents: 2 },
+      sickLeave:       { n: 0,   avg: 0,            agents: 0 },
+      holiday:         { n: 0,   avg: 0,            agents: 0 },
+      _noReason:       { n: 88,  avg: 4 * 60 + 10,  agents: 11 },
+    },
+  },
+  team: {
+    agentsTotal: 11,
+    rows: {
+      wrapUp:          { n: 1192, avg: 92,  agents: 10 },
+      lunch:           { n: 47,  avg: 47 * 60 + 30, agents: 10 },
+      personalTime:    { n: 88,  avg: 10 * 60 + 55, agents: 10 },
+      preCallResearch: { n: 28,  avg: 5 * 60 + 40,  agents: 3 },
+      training:        { n: 12,  avg: 38 * 60 + 40, agents: 6 },
+      meeting:         { n: 9,   avg: 25 * 60 + 10, agents: 5 },
+      adminWork:       { n: 31,  avg: 12 * 60 + 5,  agents: 7 },
+      coaching:        { n: 11,  avg: 30 * 60 + 20, agents: 6 },
+      callbackQueue:   { n: 19,  avg: 16 * 60 + 40, agents: 3 },
+      itIssue:         { n: 8,   avg: 19 * 60 + 5,  agents: 5 },
+      socialShift:     { n: 0,   avg: 0,            agents: 0 },
+      offlineHours:    { n: 51,  avg: 14 * 3600 + 25 * 60, agents: 10 },
+      dayOff:          { n: 1,   avg: 9 * 3600 + 30 * 60,  agents: 1 },
+      sickLeave:       { n: 0,   avg: 0,            agents: 0 },
+      holiday:         { n: 0,   avg: 0,            agents: 0 },
+      _noReason:       { n: 74,  avg: 4 * 60 + 5,   agents: 9 },
+    },
+  },
+};
+const TEAM_MIX = [
+  { team: "Support Tier 1", hrs: 64.6, mix: { wrapUp: 26, lunch: 31, personalTime: 13, preCallResearch: 2, training: 6, meeting: 3, adminWork: 5, coaching: 5, callbackQueue: 5, itIssue: 4 } },
+  { team: "Escalations",    hrs: 41.2, mix: { wrapUp: 24, lunch: 28, personalTime: 9,  preCallResearch: 17, training: 2, meeting: 12, adminWork: 5, coaching: 3, callbackQueue: 0, itIssue: 0 } },
+];
+const TOP_AGENTS = [
+  { name: "Oliver Smith", team: "Support Tier 1", avg: 22 * 60 + 40, reason: "personalTime" },
+  { name: "Jonas Becker", team: "Escalations",    avg: 21 * 60 + 5,  reason: "meeting" },
+  { name: "Sarah Barrow", team: "Support Tier 1", avg: 19 * 60 + 30, reason: "personalTime" },
+  { name: "Grace Liu",    team: "Escalations",    avg: 17 * 60 + 55, reason: "preCallResearch" },
+  { name: "Toby Johnson", team: "Support Tier 1", avg: 16 * 60 + 10, reason: "itIssue" },
+];
+let scope = "board";
+
+function reasonTable(parent, d, unitWord) {
+  const codes = REASONS.filter(r => r.parent === parent && r.code !== "busyOnACall" && !r.hidden).map(r => r.code);
+  if (parent === "offline") codes.push("_noReason");
+  const total = codes.reduce((s, c) => s + d.rows[c].n * d.rows[c].avg, 0);
+  const maxT = Math.max(...codes.map(c => d.rows[c].n * d.rows[c].avg));
+  const row = (c) => {
+    const v = d.rows[c], t = v.n * v.avg;
+    const meta = c === "_noReason" ? { label: "No reason given", source: "—" } : R[c];
+    const name = c === "_noReason" ? `<span class="muted">No reason given</span>` : `<div class="reason-cell"><span style="font-weight:500"><i class="swatch" style="background:${meta.color}"></i>${shown(c)}</span><span class="code" style="padding-left:16px">${c}</span></div>`;
+    if (!v.n) return `<tr class="unused"><td style="padding-left:18px">${name}</td><td class="num">0</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">0 / ${d.agentsTotal}</td><td><span class="muted" style="font-size:12px;font-style:italic">Not used in this period</span></td></tr>`;
+    return `<tr><td style="padding-left:18px">${name}</td>
+      <td class="num">${v.n}</td>
+      <td class="num mono">${fmtDur(v.avg)}</td>
+      <td class="num mono">${fmtDur(t)}</td>
+      <td class="num">${Math.round(t / total * 100)}%</td>
+      <td class="num">${v.agents} / ${d.agentsTotal}</td>
+      <td style="width:26%"><div class="reason-bar"><div style="width:${t / maxT * 100}%;background:${parent === "busy" ? meta.color : "var(--muted-fg)"}"></div></div></td></tr>`;
+  };
+  const group = (src, title, sub) => {
+    const cs = codes.filter(c => c !== "_noReason" && R[c].source === src).sort((a, b) => d.rows[b].n * d.rows[b].avg - d.rows[a].n * d.rows[a].avg);
+    if (!cs.length) return "";
+    return `<tr><td colspan="7" style="border-bottom:0;padding-top:14px"><div class="group-h">${srcBadge(src)}<span class="muted" style="font-size:12px">${sub}</span></div></td></tr>` + cs.map(row).join("");
+  };
+  return `<thead><tr><th>Reason</th><th class="num">Count</th><th class="num">Avg duration</th><th class="num">Total time</th><th class="num">% of ${unitWord}</th><th class="num">Agents using</th><th>Share</th></tr></thead>
+    <tbody>${group("System", "System", "set automatically by a Spoke rule")}${group("Agent", "Agent", "chosen by the agent · reasons configured in your Spoke account portal")}${codes.includes("_noReason") ? `<tr><td colspan="7" style="border-bottom:0;padding-top:14px"><div class="group-h"><span class="muted" style="font-size:12px">Event had no reason code</span></div></td></tr>` + row("_noReason") : ""}</tbody>`;
+}
+
+function renderReasons() {
+  const d = REASON_DATA[scope];
+  const busyCodes = REASONS.filter(r => r.parent === "busy" && r.code !== "busyOnACall" && !r.hidden).map(r => r.code);
+  const used = busyCodes.filter(c => d.rows[c].n > 0);
+  const totalSec = used.reduce((s, c) => s + d.rows[c].n * d.rows[c].avg, 0);
+  const totalN = used.reduce((s, c) => s + d.rows[c].n, 0);
+  const agentSec = used.filter(c => R[c].source === "Agent").reduce((s, c) => s + d.rows[c].n * d.rows[c].avg, 0);
+  const agentN = used.filter(c => R[c].source === "Agent").reduce((s, c) => s + d.rows[c].n, 0);
+  const top = [...used].filter(c => R[c].source === "Agent").sort((a, b) => d.rows[b].n * d.rows[b].avg - d.rows[a].n * d.rows[a].avg)[0];
+  const unused = busyCodes.filter(c => !d.rows[c].n).length;
+  $("#rKpis").innerHTML = [
+    { label: "Busy time, not on calls", val: fmtDur(totalSec), sub: `${totalN} busy periods incl. wrap-up`, c: "var(--c-busy)" },
+    { label: "Agent-chosen busy", val: fmtDur(agentSec), sub: `${agentN} periods · avg ${fmtDur(agentSec / agentN)}`, c: "var(--c-busy)" },
+    { label: "Top agent-chosen reason", val: shown(top), sub: `${Math.round(d.rows[top].n * d.rows[top].avg / agentSec * 100)}% of agent-chosen busy time`, c: "var(--c-busy)" },
+    { label: "Reasons not used", val: String(unused), sub: `of ${busyCodes.length} busy reasons seen so far`, c: "var(--c-offline)" },
+  ].map(t => `<div class="card kpi" style="--accent:${t.c}"><div class="row"><span class="label">${t.label}</span></div><div class="val" style="font-size:${String(t.val).length > 9 ? 20 : 26}px">${t.val}</div><div class="sub">${t.sub}</div></div>`).join("");
+
+  $("#busyTable").innerHTML = reasonTable("busy", d, "busy");
+  $("#offlineTable").innerHTML = reasonTable("offline", d, "offline");
+
+  const mixCodes = Object.keys(TEAM_MIX[0].mix);
+  const teams = scope === "board" ? TEAM_MIX : TEAM_MIX.filter(t => t.team === "Support Tier 1");
+  $("#teamMix").innerHTML = teams.map(t => `<div class="teamrow"><span style="font-weight:500">${t.team}</span><div class="stack">${mixCodes.map(c => t.mix[c] ? `<div style="width:${t.mix[c]}%;background:${R[c].color}" data-tip="<div class='tt-h'>${t.team} · ${shown(c)}</div>${t.mix[c]}% of team busy time"></div>` : "").join("")}</div><span class="tabnum muted" style="text-align:right">${t.hrs}h</span></div>`).join("")
+    + (scope === "team" ? `<p class="muted" style="font-size:12px;margin:6px 0 0">Switch to all teams to compare.</p>` : `<p class="muted" style="font-size:12px;margin:6px 0 0">Agents in both teams (e.g. Sarah Barrow) appear in each team's bar; their time isn't split.</p>`);
+  $("#teamMixLegend").innerHTML = mixCodes.map(c => `<span><i style="background:${R[c].color}"></i>${shown(c)}</span>`).join("");
+  bindTips($("#teamMix"));
+
+  const ag = scope === "board" ? TOP_AGENTS : TOP_AGENTS.filter(a => a.team === "Support Tier 1");
+  const amax = Math.max(...ag.map(a => a.avg));
+  $("#topAgents").innerHTML = ag.map(a => `<div class="reason-row"><div class="top"><b>${a.name} <span class="muted" style="font-weight:400">· ${a.team}</span></b><span class="tabnum">${fmtDur(a.avg)}</span></div><div class="reason-bar"><div style="width:${a.avg / amax * 100}%"></div></div><div class="muted" style="font-size:11px;margin-top:3px">Mostly ${shown(a.reason)}</div></div>`).join("");
+}
+document.querySelectorAll("#scopeSeg button").forEach(b => b.addEventListener("click", () => {
+  scope = b.dataset.s;
+  document.querySelectorAll("#scopeSeg button").forEach(x => x.classList.toggle("on", x === b));
+  renderReasons();
+}));
+renderReasons();
+
+/* ===================== STATUS REASONS (ADMIN) ===================== */
+function renderCatalogue() {
+  const order = (r) => (r.parent === "busy" ? 0 : 1) * 10 + (r.source === "System" ? 0 : 1);
+  const rows = [...REASONS].sort((a, b) => order(a) - order(b) || a.label.localeCompare(b.label));
+  $("#catCount").textContent = `${REASONS.length} reasons seen · ${REASONS.filter(r => r.hidden).length} hidden`;
+  $("#catTable").innerHTML = `<thead><tr><th>Code</th><th>Label from latest event</th><th>Show in reports as</th><th>Status</th><th>Set by</th><th>First seen</th><th>Last seen</th><th>Hidden</th></tr></thead>
+    <tbody>${rows.map((r, i) => `<tr class="${r.hidden ? "hidden-reason" : ""}">
+      <td><span class="mono" style="font-size:12px">${r.code}</span>${r.isNew ? `<span class="new-tag">New</span>` : ""}</td>
+      <td>${r.label}${r.was ? `<div class="muted" style="font-size:11px">was "${r.was}" until 12 Nov</div>` : ""}</td>
+      <td><input class="inline-input" value="${esc(r.displayAs || "")}" placeholder="${esc(r.label)}" data-i="${REASONS.indexOf(r)}"></td>
+      <td><span class="badge ${r.parent === "busy" ? (r.code === "busyOnACall" ? "b-oncall" : "b-busy") : "b-offline"}">${r.parent === "busy" ? "Busy" : "Offline"}</span></td>
+      <td><select class="srcSel" data-i="${REASONS.indexOf(r)}" style="min-width:100px;height:28px;padding:2px 8px">
+        <option ${r.source === "System" ? "selected" : ""}>System</option><option ${r.source === "Agent" ? "selected" : ""}>Agent</option></select></td>
+      <td class="tabnum">${fmtDate(r.first)}</td>
+      <td class="tabnum">${fmtDate(r.last)}</td>
+      <td><span class="switch ${r.hidden ? "on" : ""}" data-i="${REASONS.indexOf(r)}" role="switch" aria-checked="${!!r.hidden}"></span></td>
+    </tr>`).join("")}</tbody>`;
+  $("#catTable").querySelectorAll(".switch").forEach(el => el.addEventListener("click", () => { const r = REASONS[+el.dataset.i]; r.hidden = !r.hidden; renderCatalogue(); renderReasons(); }));
+  $("#catTable").querySelectorAll(".srcSel").forEach(el => el.addEventListener("change", () => { REASONS[+el.dataset.i].source = el.value; renderReasons(); renderDetail(); }));
+  $("#catTable").querySelectorAll(".inline-input").forEach(el => el.addEventListener("change", () => { REASONS[+el.dataset.i].displayAs = el.value.trim() || undefined; renderTable(); renderReasons(); renderDetail(); }));
+}
+renderCatalogue();
+
+// Deep-link support: #summary, #detail, #reasons, #catalogue
+if (location.hash) { const s = location.hash.slice(1); if (SCREENS.includes(s)) go(s); }
+</script>
+</body>
+</html>

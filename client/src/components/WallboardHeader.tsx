@@ -64,6 +64,8 @@ interface WallboardHeaderProps {
   viewToggle?: ReactNode;
   showBack?: boolean;
   onBack?: () => void;
+  // Pages without a live feed (e.g. reports) hide the connection badge.
+  hideConnection?: boolean;
 }
 
 export function WallboardHeader({
@@ -75,6 +77,7 @@ export function WallboardHeader({
   viewToggle,
   showBack = false,
   onBack,
+  hideConnection = false,
 }: WallboardHeaderProps) {
   return (
     <header className="flex items-center justify-between gap-4 px-4 py-3 border-b flex-wrap">
@@ -96,14 +99,14 @@ export function WallboardHeader({
       <div className="flex items-center gap-3">
         {viewToggle}
         <LiveClock />
-        <Badge
+        {!hideConnection && <Badge
           variant={connected ? "secondary" : "destructive"}
           className="gap-1.5"
           data-testid="badge-connection-status"
         >
           {connected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
           {connected ? "Connected" : "Disconnected"}
-        </Badge>
+        </Badge>}
         <ThemeToggle />
       </div>
     </header>

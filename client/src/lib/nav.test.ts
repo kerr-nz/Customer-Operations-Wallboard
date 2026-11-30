@@ -67,6 +67,12 @@ test("getUrlDepth: group and team sub-wallboards are depth 2", () => {
   assert.equal(getUrlDepth("/acme/team/sales/"), 2);
 });
 
+test("getUrlDepth: a sub-wallboard's agent performance report is depth 3", () => {
+  assert.equal(getUrlDepth("/acme/group/support/agents"), 3);
+  assert.equal(getUrlDepth("/acme/group/support/agents/"), 3);
+  assert.equal(getUrlDepth("/acme/team/sales/agents"), -1);
+});
+
 test("getUrlDepth: admin/login/reset paths are non-wallboard (-1)", () => {
   assert.equal(getUrlDepth("/admin"), -1);
   assert.equal(getUrlDepth("/admin/"), -1);

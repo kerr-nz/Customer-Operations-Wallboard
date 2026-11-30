@@ -12,6 +12,7 @@
 // here so fresh installs get it from day one.
 
 import pg from "pg";
+import { AGENT_ANALYTICS_SCHEMA } from "./agentAnalytics/schema";
 
 const SCHEMA_STATEMENTS: string[] = [
   // Session storage (connect-pg-simple has createTableIfMissing: false).
@@ -156,6 +157,9 @@ const SCHEMA_STATEMENTS: string[] = [
     created_at timestamp NOT NULL DEFAULT now()
   )`,
   `CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user ON password_reset_tokens (user_id)`,
+
+  // Agent performance reports (status log, daily summaries, roster, reasons).
+  ...AGENT_ANALYTICS_SCHEMA,
 ];
 
 export async function ensureSchema(): Promise<void> {

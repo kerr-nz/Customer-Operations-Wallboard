@@ -57,6 +57,15 @@ import { insertCustomerSchema, insertAuthorizedUserSchema } from "@shared/schema
 import { parseAgentAvailability } from "@shared/availability";
 import { isAuthenticated, getSession, sendInviteEmail } from "./auth";
 import { log } from "./index";
+import {
+  initAgentAnalytics,
+  recordUserAvailability,
+  recordTeamAvailability,
+  recordMissedOffers,
+  runSummaryJobs,
+  purgeOldData,
+} from "./agentAnalytics/store";
+import { registerAgentAnalyticsRoutes } from "./agentAnalytics/routes";
 
 const { Pool } = pg;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -362,6 +371,10 @@ export async function registerRoutes(
   }
 
   await loadAllActiveCustomers();
+
+  // Agent performance reports: tables (mirrored in bootstrapSchema.ts),
+  // settings cache and recorder uptime heartbeat.
+  await initAgentAnalytics(pool);
 
   await pool.query("UPDATE customer_teams SET sla_answer_seconds = 15 WHERE sla_answer_seconds IS NULL");
 
@@ -715,6 +728,33 @@ export async function registerRoutes(
     }
   }, SWEEP_INTERVAL_MS);
 
+  // Agent performance reports: store finished days / late-event recomputes
+  // every 5 minutes, purge expired history daily.
+  const runAgentJobs = async () => {
+    try {
+      const r = await pool.query("SELECT id, timezone FROM customers WHERE active = true");
+      await runSummaryJobs(r.rows.map((x: any) => ({ id: x.id, timezone: x.timezone || "UTC" })));
+    } catch (err) {
+      console.error("[agent-analytics] summary job failed:", err);
+    }
+  };
+  cron.schedule("*/5 * * * *", runAgentJobs);
+  setTimeout(runAgentJobs, 15_000).unref();
+  cron.schedule("17 3 * * *", () => {
+    purgeOldData().catch((err) => console.error("[agent-analytics] purge failed:", err));
+  });
+
+  registerAgentAnalyticsRoutes(app, {
+    pool,
+    requireAuthorized,
+    isAuthenticated,
+    isAuthorizedAdmin,
+    getCustomerTimezone: async (customerId) => {
+      const c = await getCustomer(customerId);
+      return c ? c.timezone || "UTC" : null;
+    },
+  });
+
   // --- Debug endpoint: active-calls drift smoking-gun stats ---
   app.get("/api/debug/active-calls-drift", (_req, res) => {
     res.json(getDriftDebug());
@@ -765,6 +805,26 @@ export async function registerRoutes(
       }
     } catch (err) {
       console.error(`Error handling ${eventType} for ${customerId}:`, err);
+    }
+
+    // Agent performance history. Kept separate so a recording failure can
+    // never affect the live wallboard handling above.
+    try {
+      switch (eventType) {
+        case "user.availability.updated":
+          await recordUserAvailability(customerId, tz, event);
+          break;
+        case "team.availability.updated":
+          await recordTeamAvailability(customerId, tz, event);
+          break;
+        case "call.ended":
+        case "call.hungup":
+        case "call.not_answered":
+          await recordMissedOffers(customerId, tz, event);
+          break;
+      }
+    } catch (err) {
+      console.error(`[agent-analytics] Failed to record ${eventType} for ${customerId}:`, err);
     }
 
     res.status(200).json({ received: true });

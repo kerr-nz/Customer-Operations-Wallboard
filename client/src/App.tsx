@@ -11,6 +11,7 @@ import SpokeWallboard from "@/pages/SpokeWallboard";
 import TeamWallboard from "@/pages/TeamWallboard";
 import GroupWallboard from "@/pages/GroupWallboard";
 import TeamBoard from "@/pages/TeamBoard";
+import AgentReport from "@/pages/AgentReport";
 import LoginPage from "@/pages/LoginPage";
 import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import { useAuth } from "@/hooks/use-auth";
@@ -68,6 +69,15 @@ function RequireWallboardView({
 
   if (isLoading) return <AuthLoading />;
   if (!canView) return <LoginPage />;
+  return <>{children}</>;
+}
+
+// Always requires a logged-in user, even on IP-allowlisted networks
+// (used by the agent performance reports).
+function RequireLogin({ children }: { children: React.ReactNode }) {
+  const { isLoading, isAuthenticated } = useAuth();
+  if (isLoading) return <AuthLoading />;
+  if (!isAuthenticated) return <LoginPage />;
   return <>{children}</>;
 }
 
@@ -149,6 +159,16 @@ function Router() {
             <RequireWallboardView probePath={`/api/access/customer/${(params as { customerId: string; teamId: string }).customerId}`}>
               <CustomerTeamWallboard params={params as { customerId: string; teamId: string }} />
             </RequireWallboardView>
+          )}
+        </Route>
+        <Route path="/:customerId/group/:groupSlug/agents">
+          {(params) => (
+            <RequireLogin>
+              <AgentReport
+                customerId={(params as { customerId: string }).customerId}
+                groupSlug={(params as { groupSlug: string }).groupSlug}
+              />
+            </RequireLogin>
           )}
         </Route>
         <Route path="/:customerId/group/:groupSlug">
