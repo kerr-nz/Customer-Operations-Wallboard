@@ -1,14 +1,12 @@
 // "My boards": per-user shortcuts to the wallboards a user actually uses
-// (customer dashboards, single-team wallboards, group sub-wallboards).
-// Used only to decide where to land a user after sign-in and to power the
-// "My boards" page — it is NOT access control.
+// (customer dashboards, all-teams boards, single-team wallboards, group
+// sub-wallboards). Powers the "My boards" home page — it is NOT access control.
 
 import type { Express, RequestHandler } from "express";
 import type pg from "pg";
 import { pool } from "./db";
 import {
   boardKey,
-  landingFor,
   parseBoardKey,
   type BoardInfo,
   type BoardRef,
@@ -23,7 +21,7 @@ export const USER_BOARDS_SCHEMA: string[] = [
     id serial PRIMARY KEY,
     user_id varchar NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     board_key varchar NOT NULL,
-    kind varchar NOT NULL CHECK (kind IN ('customer', 'team', 'group')),
+    kind varchar NOT NULL CHECK (kind IN ('customer', 'teams', 'team', 'group')),
     customer_id varchar NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
     team_id varchar,
     group_id integer REFERENCES customer_team_groups(id) ON DELETE CASCADE,
@@ -33,19 +31,32 @@ export const USER_BOARDS_SCHEMA: string[] = [
     FOREIGN KEY (customer_id, team_id) REFERENCES customer_teams(customer_id, team_id) ON DELETE CASCADE
   )`,
   `CREATE INDEX IF NOT EXISTS idx_user_boards_user ON user_boards (user_id, position)`,
+  // Older installs were created before the "teams" (all teams) board kind.
+  `DO $$ BEGIN
+     IF EXISTS (
+       SELECT 1 FROM pg_constraint
+       WHERE conname = 'user_boards_kind_check'
+         AND pg_get_constraintdef(oid) NOT LIKE '%teams%'
+     ) THEN
+       ALTER TABLE user_boards DROP CONSTRAINT user_boards_kind_check;
+       ALTER TABLE user_boards ADD CONSTRAINT user_boards_kind_check
+         CHECK (kind IN ('customer', 'teams', 'team', 'group'));
+     END IF;
+   END $$`,
 ];
 
 export function boardUrl(ref: BoardRef, groupSlug?: string): string {
   const c = encodeURIComponent(ref.customerId);
   if (ref.kind === "customer") return `/${c}`;
+  if (ref.kind === "teams") return `/${c}/teams`;
   if (ref.kind === "team") return `/${c}/team/${encodeURIComponent(ref.teamId!)}`;
   return `/${c}/group/${encodeURIComponent(groupSlug ?? "")}`;
 }
 
 export interface UserBoard extends BoardInfo {
   // True when the board's customer is inactive or its team is disabled. Such
-  // boards stay on the user's list (shown greyed out to admins) but are never
-  // used as a landing destination.
+  // boards stay on the user's list (shown greyed out to admins) but are
+  // hidden from the user's own My boards page.
   disabled: boolean;
 }
 
@@ -71,6 +82,9 @@ function rowToBoard(r: any): UserBoard | null {
   let url: string;
   if (kind === "customer") {
     name = `${customerName} dashboard`;
+    url = boardUrl({ kind, customerId: r.customer_id });
+  } else if (kind === "teams") {
+    name = `${customerName} all teams`;
     url = boardUrl({ kind, customerId: r.customer_id });
   } else if (kind === "team") {
     if (r.team_name == null) return null;
@@ -110,17 +124,17 @@ export async function getBoardsForUsers(userIds: string[]): Promise<Map<string, 
   return out;
 }
 
-// The user's usable boards (missing/disabled skipped) and landing destination.
+// The user's usable boards (missing/disabled skipped).
 export async function getMyBoards(userId: string): Promise<MyBoardsResponse> {
   const all = (await getBoardsForUsers([userId])).get(userId) ?? [];
   const boards: BoardInfo[] = all
     .filter((b) => !b.disabled)
     .map(({ disabled: _d, ...b }) => b);
-  return { boards, landing: landingFor(boards) };
+  return { boards };
 }
 
-// All boards an admin can assign: active customers' dashboards, their enabled
-// teams, and their groups. Grouped by customer (customer name order).
+// All boards an admin can assign: active customers' dashboards, their
+// all-teams boards, their enabled teams, and their groups. Grouped by customer (customer name order).
 export async function listSelectableBoards(): Promise<BoardInfo[]> {
   const [customers, teams, groups] = await Promise.all([
     pool.query("SELECT id, name FROM customers WHERE active = true ORDER BY LOWER(name)"),
@@ -141,6 +155,11 @@ export async function listSelectableBoards(): Promise<BoardInfo[]> {
     boards.push({
       key: boardKey(customerRef), kind: "customer", customerId: c.id, customerName: c.name,
       name: `${c.name} dashboard`, url: boardUrl(customerRef),
+    });
+    const teamsRef: BoardRef = { kind: "teams", customerId: c.id };
+    boards.push({
+      key: boardKey(teamsRef), kind: "teams", customerId: c.id, customerName: c.name,
+      name: `${c.name} all teams`, url: boardUrl(teamsRef),
     });
     for (const g of groups.rows.filter((g: any) => g.customer_id === c.id)) {
       const ref: BoardRef = { kind: "group", customerId: c.id, groupId: g.id };
@@ -177,7 +196,7 @@ export async function validateBoardKeys(
     if (seen.has(k)) continue;
     seen.add(k);
     let exists: any;
-    if (ref.kind === "customer") {
+    if (ref.kind === "customer" || ref.kind === "teams") {
       exists = (await pool.query("SELECT active AS usable FROM customers WHERE id = $1", [ref.customerId])).rows[0];
     } else if (ref.kind === "team") {
       exists = (await pool.query(

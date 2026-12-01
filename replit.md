@@ -1,7 +1,7 @@
 # Spoke Phone — Multi-Tenant Live Operations Wallboard
 
 ## Overview
-Multi-tenant real-time call activity dashboard platform for Spoke Phone, serving ~800 customers. Each customer receives a unique webhook endpoint, branded dashboard, and optional IP allowlisting. A company-wide global wallboard aggregates all customer data for Spoke internal use. Receives webhook events, persists call data in PostgreSQL for durability across server restarts, and broadcasts updates to connected frontends via WebSocket. Data resets at midnight via node-cron.
+Multi-tenant real-time call activity dashboard platform for Spoke Phone, serving ~800 customers. Each customer receives a unique webhook endpoint, branded dashboard, and optional IP allowlisting. Receives webhook events, persists call data in PostgreSQL for durability across server restarts, and broadcasts updates to connected frontends via WebSocket. Data resets at midnight via node-cron.
 
 ## Architecture
 - **Frontend**: React + TypeScript + Tailwind CSS + Shadcn UI components
@@ -31,8 +31,7 @@ Multi-tenant real-time call activity dashboard platform for Spoke Phone, serving
 - Per-team SLA answer time threshold (configurable in admin), with visual indicators: ok (no color), warning (amber at 80%), breach (red)
 - Team Avg Wait Time comes directly from the webhook payload's top-level `waitTime` attribute (milliseconds, initial ring to pickup), present on both `call.answered` and `call.ended` events; converted to whole seconds and counted once per call (a later event's value replaces the earlier one, never double-counted). Displays daily average, falling back to the live ringing timer when no answered waits exist yet
 - Team navigation on customer dashboard showing team cards with availability indicators (falls back when no groups exist)
-- Global Spoke wallboard aggregating all customer data with customer dropdown filter
-- IP allowlisting as a wallboard **view gate** (individual IPs and CIDR notation): trusted networks may view wallboards without logging in; an empty list requires login. Applies at three levels — Global wallboard (its own allowlist, stored in `app_settings.spoke_ip_allowlist`), per-Company (customer) wallboards, and Sub-wallboards/team views (which inherit the owning company's allowlist). Webhooks are NOT IP-filtered. Admin actions always require an admin login regardless of IP.
+- IP allowlisting as a wallboard **view gate** (individual IPs and CIDR notation): trusted networks may view wallboards without logging in; an empty list requires login. Applies per-Company (customer) wallboards and their Sub-wallboards/team views (which inherit the owning company's allowlist). Allowlisted visitors must open a specific board URL; `/` always needs login. Webhooks are NOT IP-filtered. Admin actions always require an admin login regardless of IP.
 - MapLibre GL JS world map with animated arcs showing call flow between cities
 - Country/region focus dropdown (Entire World, Australia, UK, NZ, US, Canada, Europe, Asia Pacific)
 - Live KPI counters grouped by direction: Total/Active, Inbound (answered, missed %, avg call duration), Outbound (answered %, unanswered %)
@@ -40,7 +39,7 @@ Multi-tenant real-time call activity dashboard platform for Spoke Phone, serving
 - Sentiment analysis panel (Positive/Neutral/Negative from AI content analysis; webhook values matched case-insensitively, null/unknown skipped, counted even after a call ages out of the live ticker; DB columns keep legacy happy/normal/angry names)
 - Recent calls feed showing caller identity (contact name or number) → agent name (when answered/completed), with city route, duration, and sentiment as secondary info
 - Per-customer timezone configuration for localized midnight resets
-- Global Spoke wallboard timezone setting (configurable in admin) — resets all customer data at midnight in Spoke's timezone
+- Global reset timezone setting (admin "Branding & Daily Reset" section) — resets all customer data at midnight in Spoke's timezone
 - Demo simulation endpoints: per-customer calls, team availability, and team calls
 - Daily stats persist across server restarts; call ticker is live/ephemeral
 - Stats date keying aligned with customer's local timezone
@@ -70,7 +69,9 @@ Do NOT use `drizzle-kit push` (it is interactive, stalls on prompts, and will ne
 - Self-service forgot-password flow: "Forgot password?" on the login page emails a single-use reset link (1-hour expiry) via Resend (`server/resendMail.ts`, REST API, `RESEND_API_KEY` secret, optional `RESEND_FROM_EMAIL` sender); tokens are stored SHA-256-hashed in `password_reset_tokens`; the request endpoint always returns the same neutral message; completing a reset invalidates the user's other tokens and destroys their active sessions; `/reset-password?token=...` is the public reset page
 - Two roles: **admin** (full access to /admin + every wallboard) and **viewer** (every wallboard, no admin); enforced by a DB CHECK constraint (`role IN ('admin','viewer')`)
 - Bootstrap mode: if the `users` table is empty, the first sign-in creates that user as admin
-- **My boards** (landing shortcuts, NOT access control): `user_boards` links a user to customer dashboards, single-team wallboards and group sub-wallboards (key `customer:<cid>` / `team:<cid>:<teamId>` / `group:<cid>:<groupId>`). Admins assign them in Add User / the ★ "Edit boards" dialog; users toggle "★ Add to my boards" on board headers. After sign-in (or the first visit to `/` or `/spoke` in a tab session) a user with one board goes straight to it, several → `/my-boards` tile page, none → global wallboard. Explicit board URLs always win. Inactive customers / disabled teams are skipped; FKs cascade on user/customer/team/group delete. Invite emails list the assigned boards and the post-password-setup redirect goes to the landing destination. Any signed-in user can browse every active board via `GET /api/boards` ("Browse all boards" on `/my-boards`, expanded when they have none); the global wallboard shows an "Open <company> dashboard" button and company links in Recent Calls for signed-in users only.
+- **My boards** (home page, NOT access control): `user_boards` links a user to customer dashboards, all-teams boards, single-team wallboards and group sub-wallboards (key `customer:<cid>` / `teams:<cid>` / `team:<cid>:<teamId>` / `group:<cid>:<groupId>`). Admins assign them in Add User / the ★ "Edit boards" dialog; users toggle the ★ star in the top bar. Every sign-in lands on `/my-boards` unless a specific URL was requested (the login page reloads the requested path). Any signed-in user can browse every active board via `GET /api/boards`. Inactive customers / disabled teams are skipped; FKs cascade on user/customer/team/group delete.
+- **Navigation**: one shared top bar (`AppTopBar`) on every page — Home (→ My boards), logo, title/subtitle; clock, Connected badge (live pages only), theme toggle, admin gear (admins), logout. The only per-page variation is the pin star. No Back buttons, view toggles or sub-board dropdowns: to switch views, go Home and pick a tile.
+- **Global wallboard retired**: no `/ws/_spoke` feed, no `/api/access/global`, no global IP allowlist (the old `spoke_ip_allowlist` setting row may remain but is unused). The global reset timezone (`spoke_timezone`) still drives the all-companies midnight reset.
 - Once a user exists, only emails present in `users` can sign in
 - Customer dashboards (/:customerId) remain public — no login required
 - Webhook endpoints remain public — need to receive data from Spoke Phone
@@ -87,7 +88,8 @@ Do NOT use `drizzle-kit push` (it is interactive, stalls on prompts, and will ne
 - Dev-login (`/api/auth/dev-login`) returns 404 in production builds (verified against the built bundle)
 
 ## Routes
-- `/` or `/spoke` — Global Spoke wallboard (default landing after login; requires auth or allowlisted IP, any authorized role)
+- `/` — signed in → redirect to `/my-boards`; otherwise the login page. Legacy `/spoke` redirects to `/`.
+- `/my-boards` — My boards home page (login required)
 - `/admin` — Admin interface for customer management (requires auth + admin role)
 - `/:customerId` — Customer-specific branded dashboard (public)
 - `/:customerId/teams` — Team Board listing all enabled teams with SLA status (public)
@@ -132,7 +134,6 @@ Do NOT use `drizzle-kit push` (it is interactive, stalls on prompts, and will ne
 - `GET|PATCH /api/admin/customers/:customerId/agent-reasons` — Company status reason list; `GET|PATCH /api/admin/agent-analytics/settings` — rapid toggle window (admin only)
 - `WS /ws/:customerId` — WebSocket endpoint for customer-specific real-time updates
 - `WS /ws/:customerId/team/:teamId` — WebSocket endpoint for team-specific real-time updates
-- `WS /ws/_spoke` — WebSocket endpoint for global aggregated real-time updates
 
 ## Database Tables
 - `customers` — Customer records (id, name, active, ip_allowlist, timezone, last_reset_date, created_at)
@@ -149,17 +150,18 @@ Do NOT use `drizzle-kit push` (it is interactive, stalls on prompts, and will ne
 ## File Structure
 - `shared/schema.ts` — TypeScript types for CallData, DailyStats, Customer, AuthorizedUser, WSEvent
 - `shared/models/auth.ts` — Drizzle schema for users (incl. role column) and sessions tables
-- `server/routes.ts` — Webhook handlers, WebSocket server (per-tenant + global), admin API, auth middleware, user management API
-- `server/webhookState.ts` — In-memory call ticker + PostgreSQL stats persistence per tenant, global aggregation functions
+- `server/routes.ts` — Webhook handlers, WebSocket server (per-tenant + per-team), admin API, auth middleware, user management API
+- `server/webhookState.ts` — In-memory call ticker + PostgreSQL stats persistence per tenant
 - `server/geoLookup.ts` — Phone number to geographic coordinates mapping
 - `server/db.ts` — Drizzle database client for auth storage
 - `server/bootstrapSchema.ts` — Idempotent full-schema creation on startup (fresh-install support)
 - `server/auth/` — Email + password auth (passwordAuth.ts: session + login/logout, storage, routes)
-- `client/src/App.tsx` — Router with auth-protected /admin, /spoke and public /:customerId routes
+- `client/src/App.tsx` — Router: `/` home redirect, auth-protected /admin and /my-boards, allowlist-or-login board routes
 - `client/src/pages/LoginPage.tsx` — Login page for unauthenticated users
 - `client/src/pages/Admin.tsx` — Customer management admin interface + user management section
 - `client/src/pages/Dashboard.tsx` — Customer-specific branded dashboard
-- `client/src/pages/SpokeWallboard.tsx` — Global Spoke wallboard with customer dropdown filter
+- `client/src/components/AppTopBar.tsx` — Shared top bar used by every page
+- `client/src/pages/MyBoardsPage.tsx` — My boards home page (tiles + browse all boards)
 - `client/src/pages/TeamWallboard.tsx` — Team-specific drill-down wallboard with KPIs, agent roster, and calls queue
 - `client/src/pages/GroupWallboard.tsx` — Group-specific sub-wallboard showing team cards for selected teams
 - `client/src/hooks/use-auth.ts` — React hook for authentication state

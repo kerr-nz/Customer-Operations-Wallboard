@@ -10,7 +10,6 @@ import { db } from "../db";
 import { users, type User } from "@shared/models/auth";
 import { eq, sql } from "drizzle-orm";
 import { sendEmail } from "../resendMail";
-import { getMyBoards } from "../userBoards";
 
 const scrypt = promisify(_scrypt);
 
@@ -452,16 +451,7 @@ export async function setupAuth(app: Express) {
         sql`DELETE FROM sessions WHERE sess->'passport'->'user'->'claims'->>'sub' = ${userId}`
       );
 
-      // Where the user should go next: their own board(s) rather than always
-      // the global wallboard. Never let a lookup failure break the reset.
-      let landing: string | null = null;
-      try {
-        landing = (await getMyBoards(userId)).landing;
-      } catch (landingErr) {
-        console.error("[auth] Failed to resolve landing after password reset:", landingErr);
-      }
-
-      return res.json({ ok: true, landing });
+      return res.json({ ok: true });
     } catch (err) {
       console.error("[auth] Password reset error:", err);
       return res.status(500).json({ message: "Something went wrong. Please try again." });

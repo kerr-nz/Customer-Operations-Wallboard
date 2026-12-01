@@ -17,11 +17,6 @@ import {
   PhoneIncoming,
   PhoneOutgoing,
   PhoneMissed,
-  Wifi,
-  WifiOff,
-  Sun,
-  Moon,
-  ArrowLeft,
   Users,
   Clock,
   CheckCircle,
@@ -36,11 +31,8 @@ import {
   UserCheck,
   UserX,
 } from "lucide-react";
-import { useLocation } from "wouter";
-import { useBackNav } from "@/lib/nav";
 import { boardKey } from "@shared/boards";
-import { MyBoardsControls } from "@/components/MyBoardsControls";
-import { CompanyLogo } from "@/components/CompanyLogo";
+import { AppTopBar } from "@/components/AppTopBar";
 import { getBusyLabel } from "@shared/availability";
 
 interface TeamWallboardProps {
@@ -151,36 +143,6 @@ function useTeamWebSocket(customerId: string, teamId: string) {
   }, [connect]);
 
   return { stats, calls, agents, summary, connected, customerName, teams };
-}
-
-function ThemeToggle() {
-  const [dark, setDark] = useState(true);
-  useEffect(() => {
-    const saved = localStorage.getItem("spoke-theme");
-    if (saved === "light") { setDark(false); document.documentElement.classList.remove("dark"); }
-    else { setDark(true); document.documentElement.classList.add("dark"); }
-  }, []);
-  const toggle = () => {
-    const next = !dark;
-    setDark(next);
-    if (next) { document.documentElement.classList.add("dark"); localStorage.setItem("spoke-theme", "dark"); }
-    else { document.documentElement.classList.remove("dark"); localStorage.setItem("spoke-theme", "light"); }
-  };
-  return (
-    <Button size="icon" variant="ghost" onClick={toggle} data-testid="button-theme-toggle">
-      {dark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-    </Button>
-  );
-}
-
-function LiveClock() {
-  const [time, setTime] = useState(new Date());
-  useEffect(() => { const i = setInterval(() => setTime(new Date()), 1000); return () => clearInterval(i); }, []);
-  return (
-    <span className="text-sm tabular-nums text-muted-foreground font-mono" data-testid="text-live-clock">
-      {time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-    </span>
-  );
 }
 
 function getAgentStatusInfo(agent: TeamAgent): { label: string; colorClass: string; dotColor: string; isActive: boolean } {
@@ -520,51 +482,16 @@ export default function TeamWallboard({ customerId, teamId }: TeamWallboardProps
   const { stats, calls, agents, summary, connected, customerName } = useTeamWebSocket(customerId, teamId);
   const teamDisplayName = summary?.displayName || teamId;
   const customerDisplayName = customerName || customerId;
-  const [, navigate] = useLocation();
-  const { showBack, goBack } = useBackNav();
-  const [logoUrl, setLogoUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetch("/api/public/settings")
-      .then((r) => r.json())
-      .then((d) => setLogoUrl(d?.logoUrl || null))
-      .catch(() => {});
-  }, []);
 
   return (
     <div className="flex flex-col h-screen bg-background overflow-hidden">
-      <header className="flex items-center justify-between gap-4 px-4 py-3 border-b flex-wrap">
-        <div className="flex items-center gap-3">
-          {showBack && (
-            <Button size="icon" variant="ghost" onClick={() => goBack(navigate)} data-testid="button-back">
-              <ArrowLeft className="w-4 h-4" />
-            </Button>
-          )}
-          <div className="flex items-center gap-2">
-            <CompanyLogo logoUrl={logoUrl} size={32} />
-            <div>
-              <h1 className="text-sm font-semibold leading-none" data-testid="text-team-name">{teamDisplayName}</h1>
-              <p className="text-xs text-muted-foreground leading-none mt-0.5">
-                {customerDisplayName}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 flex-wrap">
-          <MyBoardsControls boardKey={boardKey({ kind: "team", customerId, teamId })} />
-          <LiveClock />
-          <Badge
-            variant={connected ? "secondary" : "destructive"}
-            className="gap-1.5"
-            data-testid="badge-connection-status"
-          >
-            {connected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-            {connected ? "Connected" : "Disconnected"}
-          </Badge>
-          <ThemeToggle />
-        </div>
-      </header>
+      <AppTopBar
+        title={teamDisplayName}
+        titleTestId="text-team-name"
+        subtitle={customerDisplayName}
+        connected={connected}
+        boardKey={boardKey({ kind: "team", customerId, teamId })}
+      />
 
       <main className="flex-1 overflow-auto p-4 flex flex-col gap-4">
         <KPIStrip stats={stats} variant="team" />

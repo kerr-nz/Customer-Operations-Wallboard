@@ -3,9 +3,7 @@ import { WorldMap } from "@/components/WorldMap";
 import { KPIStrip } from "@/components/KPIStrip";
 import { SentimentPanel } from "@/components/SentimentPanel";
 import { CallFeed } from "@/components/CallFeed";
-import { ViewToggle } from "@/components/ViewToggle";
-import { WallboardHeader } from "@/components/WallboardHeader";
-import { CompanyLogo } from "@/components/CompanyLogo";
+import { AppTopBar } from "@/components/AppTopBar";
 import { useState, useEffect } from "react";
 import { boardKey } from "@shared/boards";
 
@@ -16,14 +14,12 @@ interface DashboardProps {
 export default function Dashboard({ customerId }: DashboardProps) {
   const { stats, calls, connected, customerName, defaultRegion } = useWebSocket(customerId);
   const [companyName, setCompanyName] = useState("Your Company Name");
-  const [logoUrl, setLogoUrl] = useState<string | null>(null);
 
   useEffect(() => {
     fetch(`/api/customers/${customerId}`)
       .then((res) => res.json())
       .then((data) => {
         if (data?.companyName) setCompanyName(data.companyName);
-        setLogoUrl(data?.logoUrl || null);
       })
       .catch(() => {});
   }, [customerId]);
@@ -36,12 +32,11 @@ export default function Dashboard({ customerId }: DashboardProps) {
 
   return (
     <div className="flex flex-col h-screen bg-background overflow-hidden">
-      <WallboardHeader
-        logo={<CompanyLogo logoUrl={logoUrl} size={32} />}
+      <AppTopBar
         title={displayName}
+        titleTestId="text-customer-name"
         subtitle="Live Operations"
         connected={connected}
-        viewToggle={<ViewToggle customerId={customerId} activeView="company" />}
         boardKey={boardKey({ kind: "customer", customerId })}
       />
 

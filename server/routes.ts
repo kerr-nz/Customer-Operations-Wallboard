@@ -9,9 +9,6 @@ import {
   getTodayCalls,
   resetTenant,
   getStats,
-  getGlobalStats,
-  getGlobalRecentCalls,
-  getPerCustomerStats,
   getAllTenantIds,
   getRecentCalls,
   loadFromDb,
@@ -80,7 +77,6 @@ const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 const tenantWsClients = new Map<string, Set<WebSocket>>();
 const teamWsClients = new Map<string, Set<WebSocket>>();
-const globalWsClients = new Set<WebSocket>();
 
 function teamWsKey(customerId: string, teamId: string) {
   return `${customerId}::${teamId}`;
@@ -96,17 +92,6 @@ function broadcast(customerId: string, event: Record<string, unknown>) {
       }
     });
   }
-
-  const globalEvent = JSON.stringify({
-    ...event,
-    customerId,
-    globalStats: getGlobalStats(),
-  });
-  globalWsClients.forEach((client) => {
-    if (client.readyState === WebSocket.OPEN) {
-      client.send(globalEvent);
-    }
-  });
 }
 
 function broadcastToTeam(customerId: string, teamId: string, event: Record<string, unknown>) {
@@ -224,17 +209,6 @@ async function getAuthorizedUser(email: string): Promise<AuthorizedUser | null> 
 async function hasAnyAuthorizedUsers(): Promise<boolean> {
   const result = await pool.query("SELECT COUNT(*) FROM users");
   return parseInt(result.rows[0].count) > 0;
-}
-
-// The Global Wallboard's own IP allowlist, stored as a comma-separated app
-// setting. Empty when unset → global wallboard requires login for anonymous IPs.
-async function getGlobalAllowlist(): Promise<string[]> {
-  const result = await pool.query("SELECT value FROM app_settings WHERE key = 'spoke_ip_allowlist'");
-  if (result.rows.length === 0) return [];
-  return String(result.rows[0].value || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
 }
 
 // True when the request carries a logged-in, authorized session. Mirrors the
@@ -384,7 +358,7 @@ export async function registerRoutes(
   // settings cache and recorder uptime heartbeat.
   await initAgentAnalytics(pool);
 
-  // Per-user "My boards" landing shortcuts (mirrored in bootstrapSchema.ts).
+  // Per-user "My boards" shortcuts (mirrored in bootstrapSchema.ts).
   for (const stmt of USER_BOARDS_SCHEMA) await pool.query(stmt);
 
   await pool.query("UPDATE customer_teams SET sla_answer_seconds = 15 WHERE sla_answer_seconds IS NULL");
@@ -452,26 +426,20 @@ export async function registerRoutes(
   httpServer.on("upgrade", async (req, socket, head) => {
     const url = new URL(req.url || "", `http://${req.headers.host}`);
 
-    const isSpoke = url.pathname === "/ws/_spoke";
     const teamMatch = url.pathname.match(/^\/ws\/([^/]+)\/team\/([^/]+)$/);
     const custMatch = url.pathname.match(/^\/ws\/(.+)$/);
 
     // Only handle our known WS routes; ignore anything else (e.g. Vite HMR).
-    if (!isSpoke && !teamMatch && !custMatch) return;
+    if (!teamMatch && !custMatch) return;
 
     // A connection is accepted when either the session is authorized OR the
-    // client IP matches the relevant allowlist (Global list for `_spoke`; the
-    // owning company's list for customer and team sockets).
+    // client IP matches the owning company's allowlist.
     let authorized = await isWsRequestAuthorized(req);
     if (!authorized) {
       const clientIp = getClientIp(req as any);
-      if (isSpoke) {
-        authorized = ipMatchesAllowlist(clientIp, await getGlobalAllowlist());
-      } else {
-        const custId = teamMatch ? teamMatch[1] : custMatch![1];
-        const customer = await getCustomer(custId);
-        authorized = !!customer && ipMatchesAllowlist(clientIp, customer.ipAllowlist);
-      }
+      const custId = teamMatch ? teamMatch[1] : custMatch![1];
+      const customer = await getCustomer(custId);
+      authorized = !!customer && ipMatchesAllowlist(clientIp, customer.ipAllowlist);
     }
     if (!authorized) {
       socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
@@ -479,11 +447,7 @@ export async function registerRoutes(
       return;
     }
 
-    if (isSpoke) {
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        wss.emit("connection", ws, req, "_spoke");
-      });
-    } else if (teamMatch) {
+    if (teamMatch) {
       const customerId = teamMatch[1];
       const teamId = teamMatch[2];
       wss.handleUpgrade(req, socket, head, (ws) => {
@@ -557,29 +521,6 @@ export async function registerRoutes(
       return;
     }
 
-    if (customerId === "_spoke") {
-      log("Global Spoke wallboard connected", "ws");
-      globalWsClients.add(ws);
-
-      const customerList = await pool.query("SELECT id, name, default_region FROM customers WHERE active = true ORDER BY name");
-      const customers = customerList.rows.map((r: any) => ({ id: r.id, name: r.name, defaultRegion: r.default_region || "world" }));
-
-      ws.send(
-        JSON.stringify({
-          type: "init",
-          stats: getGlobalStats(),
-          recentCalls: getGlobalRecentCalls(),
-          perCustomerStats: getPerCustomerStats(),
-          customers,
-        })
-      );
-
-      ws.on("close", () => {
-        globalWsClients.delete(ws);
-      });
-      return;
-    }
-
     log(`Frontend connected for customer: ${customerId}`, "ws");
 
     if (!tenantWsClients.has(customerId)) {
@@ -635,7 +576,6 @@ export async function registerRoutes(
       const spokeResetResult = await pool.query("SELECT value FROM app_settings WHERE key = 'spoke_last_reset_date'");
       const spokeLastReset = spokeResetResult.rows.length > 0 ? spokeResetResult.rows[0].value : null;
 
-      let globalReset = false;
       if (!spokeLastReset || spokeLastReset < spokeLocalDate) {
         log(`Global Spoke reset (timezone: ${spokeTz}, local date: ${spokeLocalDate}, last reset: ${spokeLastReset || "never"})`, "cron");
 
@@ -659,7 +599,6 @@ export async function registerRoutes(
           "INSERT INTO app_settings (key, value) VALUES ('spoke_last_reset_date', $1) ON CONFLICT (key) DO UPDATE SET value = $1",
           [spokeLocalDate]
         );
-        globalReset = true;
       } else {
         const result = await pool.query("SELECT id, timezone, last_reset_date FROM customers WHERE active = true");
 
@@ -681,19 +620,7 @@ export async function registerRoutes(
               if (client.readyState === WebSocket.OPEN) client.send(msg);
             });
           }
-
-          const perTenantGlobalMsg = JSON.stringify({ type: "stats", globalStats: getGlobalStats() });
-          globalWsClients.forEach((client) => {
-            if (client.readyState === WebSocket.OPEN) client.send(perTenantGlobalMsg);
-          });
         }
-      }
-
-      if (globalReset) {
-        const globalResetMsg = JSON.stringify({ type: "reset", globalStats: getGlobalStats() });
-        globalWsClients.forEach((client) => {
-          if (client.readyState === WebSocket.OPEN) client.send(globalResetMsg);
-        });
       }
     } catch (err) {
       console.error("[cron] Timezone reset check failed:", err);
@@ -880,12 +807,6 @@ export async function registerRoutes(
   // Let the frontend learn whether the current visitor may VIEW a wallboard,
   // either because they are authenticated OR because their IP is allowlisted.
   // `authenticated` distinguishes a logged-in session from anonymous IP access.
-  app.get("/api/access/global", async (req: any, res) => {
-    const authenticated = await isSessionAuthorized(req);
-    const canView = authenticated || ipMatchesAllowlist(getClientIp(req), await getGlobalAllowlist());
-    res.json({ canView, authenticated });
-  });
-
   app.get("/api/access/customer/:customerId", async (req: any, res) => {
     const authenticated = await isSessionAuthorized(req);
     let canView = authenticated;
@@ -1343,7 +1264,7 @@ export async function registerRoutes(
     res.json({ callId, teamId, rolloverTeamId, outOfOrder, status: "simulated", timeline });
   });
 
-  // --- "My boards": signed-in user's own landing shortcuts ---
+  // --- "My boards": signed-in user's own board shortcuts (home page) ---
   registerMyBoardsRoutes(app, isAuthenticated);
 
   // --- Auth check endpoint (for frontend to check user's authorization level) ---
@@ -1401,7 +1322,7 @@ export async function registerRoutes(
     res.json(await listSelectableBoards());
   });
 
-  // Replace a user's "My boards" list (landing shortcuts — not access control).
+  // Replace a user's "My boards" list (shortcuts — not access control).
   app.put("/api/admin/users/:userId/boards", isAuthenticated, isAuthorizedAdmin, async (req, res) => {
     const userId = String(req.params.userId);
     const exists = await pool.query("SELECT 1 FROM users WHERE id = $1", [userId]);
@@ -1716,7 +1637,7 @@ export async function registerRoutes(
 
   app.patch("/api/admin/settings", isAuthenticated, isAuthorizedAdmin, async (req, res) => {
     try {
-      const { spoke_timezone, app_company_name, app_company_logo, spoke_ip_allowlist } = req.body;
+      const { spoke_timezone, app_company_name, app_company_logo } = req.body;
 
       // Validate the logo before writing anything so a bad value cannot leave a partial save.
       const removingLogo = app_company_logo === null || app_company_logo === "";
@@ -1739,20 +1660,6 @@ export async function registerRoutes(
         await pool.query(
           "INSERT INTO app_settings (key, value) VALUES ('spoke_timezone', $1) ON CONFLICT (key) DO UPDATE SET value = $1",
           [spoke_timezone]
-        );
-      }
-      if (spoke_ip_allowlist !== undefined) {
-        // Normalize to a clean comma-separated string regardless of whether the
-        // client sent an array or a raw string.
-        const normalized = (Array.isArray(spoke_ip_allowlist)
-          ? spoke_ip_allowlist
-          : String(spoke_ip_allowlist).split(","))
-          .map((s: string) => s.trim())
-          .filter(Boolean)
-          .join(", ");
-        await pool.query(
-          "INSERT INTO app_settings (key, value) VALUES ('spoke_ip_allowlist', $1) ON CONFLICT (key) DO UPDATE SET value = $1",
-          [normalized]
         );
       }
       if (app_company_name !== undefined) {

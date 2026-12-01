@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
-import { Building2, ChevronDown, ChevronRight, Globe, LayoutGrid, Loader2, Settings, Users, UsersRound, X } from "lucide-react";
+import { Building2, ChevronDown, ChevronRight, LayoutGrid, LayoutList, Loader2, Users, UsersRound, X } from "lucide-react";
 import { BrowseBoards } from "@/components/BrowseBoards";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { CompanyLogo } from "@/components/CompanyLogo";
+import { AppTopBar } from "@/components/AppTopBar";
 import { useCompanyName } from "@/hooks/useCompanyName";
-import { useAuth } from "@/hooks/use-auth";
 import { useMyBoards } from "@/hooks/use-my-boards";
 import { useToast } from "@/hooks/use-toast";
 import type { BoardInfo } from "@shared/boards";
 
 const KIND_LABEL: Record<BoardInfo["kind"], string> = {
   customer: "Company dashboard",
+  teams: "All teams board",
   team: "Team wallboard",
   group: "Group wallboard",
 };
@@ -20,13 +20,13 @@ const KIND_LABEL: Record<BoardInfo["kind"], string> = {
 function KindIcon({ kind }: { kind: BoardInfo["kind"] }) {
   const cls = "w-6 h-6 text-primary";
   if (kind === "customer") return <Building2 className={cls} />;
+  if (kind === "teams") return <LayoutList className={cls} />;
   if (kind === "group") return <UsersRound className={cls} />;
   return <Users className={cls} />;
 }
 
 export default function MyBoardsPage() {
-  const { companyName, logoUrl } = useCompanyName();
-  const { isAdmin } = useAuth();
+  const { companyName } = useCompanyName();
   const { boards, isLoading, isError, remove } = useMyBoards();
   const { toast } = useToast();
   // Browse list starts expanded for users who arrive with no boards, and
@@ -49,30 +49,7 @@ export default function MyBoardsPage() {
 
   return (
     <div className="flex flex-col min-h-screen bg-background">
-      <header className="flex items-center justify-between gap-4 px-4 py-3 border-b flex-wrap">
-        <div className="flex items-center gap-2">
-          <CompanyLogo logoUrl={logoUrl} size={32} />
-          <div>
-            <h1 className="text-sm font-semibold leading-none" data-testid="text-my-boards-title">My boards</h1>
-            <p className="text-xs text-muted-foreground leading-none mt-0.5">{companyName}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Link href="/spoke">
-            <Button size="sm" variant="ghost" className="gap-1.5" data-testid="link-global-wallboard">
-              <Globe className="w-4 h-4" />
-              Company wallboard
-            </Button>
-          </Link>
-          {isAdmin && (
-            <Link href="/admin">
-              <Button size="icon" variant="ghost" data-testid="button-admin-link">
-                <Settings className="w-4 h-4" />
-              </Button>
-            </Link>
-          )}
-        </div>
-      </header>
+      <AppTopBar title="My boards" titleTestId="text-my-boards-title" subtitle={companyName} />
 
       <main className="flex-1 p-6">
         {isLoading ? (
@@ -90,7 +67,7 @@ export default function MyBoardsPage() {
               <h2 className="font-semibold">No boards yet</h2>
               <p className="text-sm text-muted-foreground">
                 Pick boards from the list below — click <strong>★</strong> to add one to My boards, or <strong>Open</strong> to view it.
-                Your boards open automatically when you sign in.
+                This page is your home: you land here when you sign in, and the Home button on every board brings you back.
               </p>
             </Card>
             <section className="flex flex-col gap-3" data-testid="section-browse-boards">

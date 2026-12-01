@@ -1,19 +1,18 @@
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { KPIStrip } from "@/components/KPIStrip";
 import { Badge } from "@/components/ui/badge";
-import { ViewToggle } from "@/components/ViewToggle";
-import { WallboardHeader } from "@/components/WallboardHeader";
+import { AppTopBar } from "@/components/AppTopBar";
 import {
-  Phone, Users, UserCheck, ArrowRight, Clock, AlertTriangle,
+  Users, UserCheck, ArrowRight, Clock, AlertTriangle,
   BellRing, Headphones, CheckCircle,
 } from "lucide-react";
 import {
   Tooltip, TooltipContent, TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useState, useEffect, useMemo } from "react";
-import { Link, useLocation } from "wouter";
+import { Link } from "wouter";
 import type { TeamSummary } from "@shared/schema";
-import { useBackNav } from "@/lib/nav";
+import { boardKey } from "@shared/boards";
 import { aggregateTeamStats, getSlaStatus, getTeamAvgWaitTime, getTeamCompleted, formatWaitTime, slaCardClass } from "@/lib/teamStats";
 
 interface EnabledTeam {
@@ -30,8 +29,6 @@ export default function TeamBoard({ customerId }: TeamBoardProps) {
   const { connected, customerName, teams, teamStatsMap, stats } = useWebSocket(customerId);
   const [enabledTeams, setEnabledTeams] = useState<EnabledTeam[]>([]);
   const [teamsLoading, setTeamsLoading] = useState(true);
-  const [, navigate] = useLocation();
-  const { showBack, goBack } = useBackNav();
 
   useEffect(() => {
     setTeamsLoading(true);
@@ -96,18 +93,12 @@ export default function TeamBoard({ customerId }: TeamBoardProps) {
 
   return (
     <div className="flex flex-col h-screen bg-background overflow-hidden">
-      <WallboardHeader
-        logo={
-          <div className="w-8 h-8 rounded-md bg-primary flex items-center justify-center">
-            <Phone className="w-4 h-4 text-primary-foreground" />
-          </div>
-        }
+      <AppTopBar
         title={displayName}
-        subtitle="Live Operations"
+        titleTestId="text-customer-name"
+        subtitle="All teams"
         connected={connected}
-        viewToggle={<ViewToggle customerId={customerId} activeView="team" />}
-        showBack={showBack}
-        onBack={() => goBack(navigate)}
+        boardKey={boardKey({ kind: "teams", customerId })}
       />
 
       <main className="flex-1 overflow-auto p-4 flex flex-col gap-4">

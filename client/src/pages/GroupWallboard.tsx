@@ -3,16 +3,13 @@ import { KPIStrip } from "@/components/KPIStrip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { ViewToggle } from "@/components/ViewToggle";
-import { WallboardHeader } from "@/components/WallboardHeader";
+import { AppTopBar } from "@/components/AppTopBar";
 import {
   PhoneCall, Users, ArrowRight, UserCheck, ArrowLeft, Loader2,
   Clock, AlertTriangle, BarChart3,
 } from "lucide-react";
-import { CompanyLogo } from "@/components/CompanyLogo";
 import { useState, useEffect, useMemo } from "react";
-import { Link, useLocation } from "wouter";
-import { useBackNav } from "@/lib/nav";
+import { Link } from "wouter";
 import { boardKey } from "@shared/boards";
 import type { TeamStats, CallData } from "@shared/schema";
 import { aggregateTeamStats, getSlaStatus, getTeamAvgWaitTime, formatWaitTime, slaCardClass } from "@/lib/teamStats";
@@ -38,16 +35,6 @@ export default function GroupWallboard({ customerId, groupSlug }: GroupWallboard
   const [initialTeamStats, setInitialTeamStats] = useState<Record<string, TeamStats>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [logoUrl, setLogoUrl] = useState<string | null>(null);
-  const [, navigate] = useLocation();
-  const { showBack, goBack } = useBackNav();
-
-  useEffect(() => {
-    fetch("/api/public/settings")
-      .then((r) => r.json())
-      .then((d) => setLogoUrl(d?.logoUrl || null))
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     setLoading(true);
@@ -138,15 +125,11 @@ export default function GroupWallboard({ customerId, groupSlug }: GroupWallboard
 
   return (
     <div className="flex flex-col h-screen bg-background overflow-hidden">
-      <WallboardHeader
-        logo={<CompanyLogo logoUrl={logoUrl} size={32} />}
+      <AppTopBar
         title={displayName}
         titleTestId="text-group-name"
         subtitle="Group Wallboard"
         connected={connected}
-        viewToggle={<ViewToggle customerId={customerId} activeView="team" activeSlug={groupSlug} />}
-        showBack={showBack}
-        onBack={() => goBack(navigate)}
         boardKey={boardKey({ kind: "group", customerId, groupId: group.id })}
       />
 

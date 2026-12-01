@@ -9,7 +9,7 @@ In development, `GET /api/auth/dev-login` creates a valid logged-in session with
 
 **Note:** the session cookie is Secure — curl via https://$REPLIT_DEV_DOMAIN, not localhost (localhost gets no cookie).
 
-**How to apply:** When testing auth-protected pages (`/admin`, `/spoke`, team boards), admin APIs, or authenticated WebSockets, hit `curl -c cookies.txt localhost:5000/api/auth/dev-login` (or open it in the preview browser) and reuse the session cookie for subsequent requests.
+**How to apply:** When testing auth-protected pages (`/admin`, `/my-boards`, team boards), admin APIs, or authenticated WebSockets, hit `curl -c cookies.txt localhost:5000/api/auth/dev-login` (or open it in the preview browser) and reuse the session cookie for subsequent requests.
 
 Details:
 - Query params: `?email=...` (defaults to `DEV_LOGIN_DEFAULT_EMAIL` env var, then first admin in `users`, then first user), `?role=admin|viewer` (defaults to the user's stored role), `?returnTo=...`.

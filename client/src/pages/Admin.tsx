@@ -9,7 +9,6 @@ import { useToast } from "@/hooks/use-toast";
 import type { Customer, AuthorizedUser, CustomerTeam, TeamGroup } from "@shared/schema";
 import { Checkbox } from "@/components/ui/checkbox";
 import { TIMEZONES, REGION_OPTIONS, REGION_LABELS } from "@shared/schema";
-import { CompanyLogo } from "@/components/CompanyLogo";
 import { StatusReasonsManagement, AgentReportSettings } from "@/components/admin/StatusReasonsManagement";
 import {
   Plus,
@@ -22,7 +21,6 @@ import {
   Users,
   RefreshCw,
   X,
-  LayoutDashboard,
   Clock,
   LogOut,
   UserPlus,
@@ -41,7 +39,9 @@ import {
 } from "lucide-react";
 import { BoardMultiSelect } from "@/components/admin/BoardMultiSelect";
 import type { BoardInfo } from "@shared/boards";
-import { Link } from "wouter";
+import { AppTopBar } from "@/components/AppTopBar";
+import { useQueryClient } from "@tanstack/react-query";
+import { COMPANY_BRANDING_QUERY_KEY } from "@/hooks/useCompanyName";
 import { useAuth } from "@/hooks/use-auth";
 
 // API error payloads can be either a plain string or a Zod flatten() object
@@ -73,7 +73,10 @@ interface AuthMe {
 export default function Admin() {
   const { user, isLoading: authLoading } = useAuth();
   const [companyName, setCompanyName] = useState("Your Company Name");
-  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  // The shared top bar reads branding from a cached query; refresh it after
+  // the company name or logo is saved.
+  const refreshBranding = () => queryClient.invalidateQueries({ queryKey: COMPANY_BRANDING_QUERY_KEY });
 
   useEffect(() => {
     document.title = `${companyName} - Customer Management`;
@@ -84,7 +87,6 @@ export default function Admin() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.app_company_name) setCompanyName(data.app_company_name);
-        setLogoUrl(data?.app_company_logo || null);
       })
       .catch(() => {});
   }, []);
@@ -215,44 +217,25 @@ export default function Admin() {
 
   return (
     <div className="flex flex-col h-screen bg-background overflow-hidden">
-      <header className="flex items-center justify-between gap-4 px-4 py-3 border-b flex-wrap">
-        <div className="flex items-center gap-2">
-          <CompanyLogo logoUrl={logoUrl} size={32} />
-          <div>
-            <h1 className="text-sm font-semibold leading-none">{companyName}</h1>
-            <p className="text-xs text-muted-foreground leading-none mt-0.5">Customer Management</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          {authMe && (
-            <Badge variant="outline" className="gap-1.5" data-testid="badge-current-user">
-              {authMe.role === "admin" ? <Crown className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-              {authMe.email}
-            </Badge>
-          )}
-          <Badge variant="secondary" className="gap-1.5">
-            <Users className="w-3 h-3" />
-            {customers.length} companies
-          </Badge>
-          <Link href="/spoke">
-            <Button variant="outline" className="gap-1.5" data-testid="button-global-wallboard">
-              <LayoutDashboard className="w-4 h-4" />
-              Global Wallboard
-            </Button>
-          </Link>
-          <Button size="icon" variant="ghost" onClick={fetchCustomers} data-testid="button-refresh">
-            <RefreshCw className="w-4 h-4" />
-          </Button>
-          <a href="/api/auth/logout">
-            <Button size="icon" variant="ghost" data-testid="button-logout">
-              <LogOut className="w-4 h-4" />
-            </Button>
-          </a>
-        </div>
-      </header>
+      <AppTopBar title={companyName} titleTestId="text-admin-title" subtitle="Customer Management" />
 
       <main className="flex-1 overflow-auto p-4">
         <div className="max-w-5xl mx-auto flex flex-col gap-6">
+          <div className="flex items-center justify-end gap-2 flex-wrap" data-testid="admin-toolbar">
+            {authMe && (
+              <Badge variant="outline" className="gap-1.5" data-testid="badge-current-user">
+                {authMe.role === "admin" ? <Crown className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                {authMe.email}
+              </Badge>
+            )}
+            <Badge variant="secondary" className="gap-1.5" data-testid="badge-company-count">
+              <Users className="w-3 h-3" />
+              {customers.length} companies
+            </Badge>
+            <Button size="icon" variant="ghost" onClick={fetchCustomers} title="Refresh" data-testid="button-refresh">
+              <RefreshCw className="w-4 h-4" />
+            </Button>
+          </div>
           {isAdmin && (
             <>
               <Card className="p-3 border-l-[3px] border-l-sky-500 bg-sky-500/5" data-testid="info-live-only-identity">
@@ -394,7 +377,7 @@ export default function Admin() {
             </div>
           )}
 
-          {isAdmin && <SpokeSettings companyName={companyName} onCompanyNameChange={setCompanyName} onLogoChange={setLogoUrl} />}
+          {isAdmin && <SpokeSettings companyName={companyName} onCompanyNameChange={setCompanyName} onLogoChange={refreshBranding} />}
           {isAdmin && <AgentReportSettings />}
           {isAdmin && <UserManagement />}
         </div>
@@ -1023,10 +1006,9 @@ function SpokeSettings({
 }: {
   companyName: string;
   onCompanyNameChange: (name: string) => void;
-  onLogoChange: (url: string | null) => void;
+  onLogoChange: () => void;
 }) {
   const [spokeTz, setSpokeTz] = useState("Australia/Sydney");
-  const [spokeIpAllowlist, setSpokeIpAllowlist] = useState("");
   const [localCompanyName, setLocalCompanyName] = useState(companyName);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [logoChanged, setLogoChanged] = useState(false);
@@ -1041,14 +1023,11 @@ function SpokeSettings({
         if (res.ok) {
           const data = await res.json();
           if (data.spoke_timezone) setSpokeTz(data.spoke_timezone);
-          if (data.spoke_ip_allowlist) setSpokeIpAllowlist(data.spoke_ip_allowlist);
           if (data.app_company_name) {
             setLocalCompanyName(data.app_company_name);
             onCompanyNameChange(data.app_company_name);
           }
-          const existingLogo = data.app_company_logo || null;
-          setLogoPreview(existingLogo);
-          onLogoChange(existingLogo);
+          setLogoPreview(data.app_company_logo || null);
         }
       } catch {}
     };
@@ -1086,7 +1065,6 @@ function SpokeSettings({
       const body: Record<string, unknown> = {
         spoke_timezone: spokeTz,
         app_company_name: nameToSave,
-        spoke_ip_allowlist: spokeIpAllowlist,
       };
       if (logoChanged) {
         body.app_company_logo = logoPreview ?? "";
@@ -1100,7 +1078,7 @@ function SpokeSettings({
       if (res.ok) {
         setLocalCompanyName(nameToSave);
         onCompanyNameChange(nameToSave);
-        onLogoChange(logoPreview);
+        onLogoChange();
         setLogoChanged(false);
         toast({ title: "Settings saved" });
       } else {
@@ -1123,7 +1101,7 @@ function SpokeSettings({
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <Clock className="w-5 h-5 text-muted-foreground" />
-          <h2 className="text-lg font-semibold">Global Wallboard Settings</h2>
+          <h2 className="text-lg font-semibold">Branding &amp; Daily Reset</h2>
         </div>
       </div>
       <Card className="p-4">
@@ -1194,8 +1172,8 @@ function SpokeSettings({
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="spoke-timezone" className="text-sm">Global Reset Timezone</Label>
             <p className="text-xs text-muted-foreground">
-              All customer data on the global /spoke wallboard resets at midnight in this timezone.
-              Individual customer dashboards still reset at their own configured timezone.
+              Every company's daily stats are also reset together at midnight in this timezone.
+              Individual customer dashboards still reset at their own configured timezone too.
             </p>
             <div className="flex items-center gap-2 flex-wrap">
               <select
@@ -1210,22 +1188,6 @@ function SpokeSettings({
                 ))}
               </select>
             </div>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="spoke-ip-allowlist" className="text-sm">IP Allowlist (optional)</Label>
-            <p className="text-xs text-muted-foreground">
-              Trusted networks that can view the Global Wallboard without logging in
-              (e.g. a NOC wall display). Accepts individual IPs and CIDR ranges,
-              comma-separated. Leave empty to require login for everyone. Admin
-              actions always require an admin login regardless of IP.
-            </p>
-            <Input
-              id="spoke-ip-allowlist"
-              value={spokeIpAllowlist}
-              onChange={(e) => setSpokeIpAllowlist(e.target.value)}
-              placeholder="203.0.113.0/24, 198.51.100.5"
-              data-testid="input-spoke-ip-allowlist"
-            />
           </div>
           <div>
             <Button onClick={handleSave} disabled={saving} data-testid="button-save-spoke-settings">
@@ -1252,7 +1214,7 @@ function UserManagement() {
   const [editFirstName, setEditFirstName] = useState("");
   const [editLastName, setEditLastName] = useState("");
   const [savingName, setSavingName] = useState(false);
-  // "My boards" landing shortcuts (not access control).
+  // "My boards" shortcuts (not access control).
   const [boardOptions, setBoardOptions] = useState<BoardInfo[]>([]);
   const [newBoards, setNewBoards] = useState<string[]>([]);
   const [boardsUser, setBoardsUser] = useState<AuthorizedUser | null>(null);

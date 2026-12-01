@@ -16,6 +16,7 @@ import express from "express";
 import { db } from "../db";
 import { sql } from "drizzle-orm";
 import { setupAuth } from "./passwordAuth";
+import { getMyBoards } from "../userBoards";
 
 const TEST_EMAIL = `invite-test-${Date.now()}@example.test`;
 let server: Server;
@@ -183,13 +184,12 @@ test("malformed and unknown tokens are rejected", async () => {
   assert.equal(unknown.body.code, "invalid_token");
 });
 
-test("reset response sends the user to their board(s), skipping deleted ones", async () => {
-  // No boards → no landing (client falls back to the global wallboard).
-  const none = await postReset(await issueToken("1 hour"), "fourth-fresh-pass");
-  assert.equal(none.status, 200);
-  assert.equal(none.body.landing, null);
+test("reset response is a plain ok; My boards skips deleted/inactive boards", async () => {
+  // Every signed-in user now lands on My boards, so reset just reports success.
+  const res = await postReset(await issueToken("1 hour"), "fourth-fresh-pass");
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { ok: true });
 
-  // One board → straight to it.
   await db.execute(
     sql`INSERT INTO customers (id, name, active) VALUES (${TEST_CUSTOMER}, 'Boards Test Co', true)`
   );
@@ -201,24 +201,20 @@ test("reset response sends the user to their board(s), skipping deleted ones", a
     sql`INSERT INTO user_boards (user_id, board_key, kind, customer_id, group_id, position)
         VALUES (${userId}, ${`group:${TEST_CUSTOMER}:${groupId}`}, 'group', ${TEST_CUSTOMER}, ${groupId}, 0)`
   );
-  const one = await postReset(await issueToken("1 hour"), "fifth-fresh-pass");
-  assert.equal(one.body.landing, `/${TEST_CUSTOMER}/group/support`);
-
-  // Several boards → the "My boards" page.
+  // The "all teams" board is a pinnable board kind of its own.
   await db.execute(
     sql`INSERT INTO user_boards (user_id, board_key, kind, customer_id, position)
-        VALUES (${userId}, ${`customer:${TEST_CUSTOMER}`}, 'customer', ${TEST_CUSTOMER}, 1)`
+        VALUES (${userId}, ${`teams:${TEST_CUSTOMER}`}, 'teams', ${TEST_CUSTOMER}, 1)`
   );
-  const many = await postReset(await issueToken("1 hour"), "sixth-fresh-pass");
-  assert.equal(many.body.landing, "/my-boards");
+  const both = await getMyBoards(userId);
+  assert.deepEqual(both.boards.map((b) => b.url), [`/${TEST_CUSTOMER}/group/support`, `/${TEST_CUSTOMER}/teams`]);
+  assert.equal(both.boards[1].kind, "teams");
 
-  // Deleting the group removes it from the list → back to a single board.
+  // Deleting the group removes it from the list.
   await db.execute(sql`DELETE FROM customer_team_groups WHERE id = ${groupId}`);
-  const afterDelete = await postReset(await issueToken("1 hour"), "seventh-fresh-pass");
-  assert.equal(afterDelete.body.landing, `/${TEST_CUSTOMER}`);
+  assert.deepEqual((await getMyBoards(userId)).boards.map((b) => b.url), [`/${TEST_CUSTOMER}/teams`]);
 
   // A deactivated customer is skipped entirely.
   await db.execute(sql`UPDATE customers SET active = false WHERE id = ${TEST_CUSTOMER}`);
-  const inactive = await postReset(await issueToken("1 hour"), "eighth-fresh-pass");
-  assert.equal(inactive.body.landing, null);
+  assert.equal((await getMyBoards(userId)).boards.length, 0);
 });

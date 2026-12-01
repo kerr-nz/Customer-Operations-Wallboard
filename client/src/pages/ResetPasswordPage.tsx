@@ -7,7 +7,6 @@ import { Label } from "@/components/ui/label";
 import { Loader2, CheckCircle2 } from "lucide-react";
 import { useCompanyName } from "@/hooks/useCompanyName";
 import { CompanyLogo } from "@/components/CompanyLogo";
-import { resetLanding } from "@/lib/nav";
 
 export default function ResetPasswordPage({ mode = "reset" }: { mode?: "reset" | "invite" }) {
   const { companyName, logoUrl } = useCompanyName();
@@ -55,15 +54,9 @@ export default function ResetPasswordPage({ mode = "reset" }: { mode?: "reset" |
         return;
       }
       setSuccess(true);
-      // Go to the user's own board(s) when they have any (they'll sign in
-      // there first); otherwise the global wallboard as before.
-      const landing =
-        typeof data?.landing === "string" && data.landing.startsWith("/") && !data.landing.startsWith("//")
-          ? data.landing
-          : "/spoke";
-      resetLanding();
+      // Home shows the sign-in page, then My boards once signed in.
       setTimeout(() => {
-        window.location.href = landing;
+        window.location.href = "/";
       }, 2500);
     } catch {
       setError("Something went wrong. Please try again.");
@@ -91,7 +84,7 @@ export default function ResetPasswordPage({ mode = "reset" }: { mode?: "reset" |
                   ? "This invite link is invalid or has expired. Ask your administrator to reset your password to get a new link."
                   : "This reset link is invalid or has expired."}
               </p>
-              <Link href="/spoke">
+              <Link href="/">
                 <Button variant="outline" className="w-full" data-testid="button-request-new-link">
                   Request a new link
                 </Button>

@@ -7,6 +7,7 @@ import type { BoardInfo } from "@shared/boards";
 
 const KIND_LABEL: Record<BoardInfo["kind"], string> = {
   customer: "Dashboard",
+  teams: "All teams",
   team: "Team",
   group: "Group",
 };

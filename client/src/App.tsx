@@ -1,5 +1,4 @@
-import { Switch, Route, useLocation } from "wouter";
-import { useEffect, useState } from "react";
+import { Switch, Route, Redirect, useLocation } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -7,7 +6,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import Dashboard from "@/pages/Dashboard";
 import Admin from "@/pages/Admin";
-import SpokeWallboard from "@/pages/SpokeWallboard";
 import TeamWallboard from "@/pages/TeamWallboard";
 import GroupWallboard from "@/pages/GroupWallboard";
 import TeamBoard from "@/pages/TeamBoard";
@@ -17,8 +15,7 @@ import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import MyBoardsPage from "@/pages/MyBoardsPage";
 import { useAuth } from "@/hooks/use-auth";
 import { useWallboardAccess } from "@/hooks/use-wallboard-access";
-import { recordEntryPoint, pushNavPath, getLastNavPath, shouldAutoLand, markLanded, isDefaultHomePath } from "@/lib/nav";
-import type { MyBoardsResponse } from "@shared/boards";
+import { MY_BOARDS_PATH } from "@shared/boards";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -99,7 +96,7 @@ function AdminOnlyMessage() {
         </p>
         <Button
           className="mt-2"
-          onClick={() => setLocation(getLastNavPath())}
+          onClick={() => setLocation(MY_BOARDS_PATH)}
           data-testid="button-return-home"
         >
           Return Home
@@ -117,55 +114,14 @@ function ProtectedAdmin() {
   );
 }
 
-// On the default home route (/ or /spoke), a signed-in user is sent once per
-// session to their own board (one board) or the "My boards" page (several).
-// Users with no boards, anonymous allowlisted viewers, and later visits in the
-// same session see the global wallboard as usual. Specific board URLs never
-// pass through here, so an explicitly requested page always wins.
-function HomeLanding({ children }: { children: React.ReactNode }) {
+// Home (/). Signed-in users go to My boards; everyone else sees the login
+// page, which reloads / after sign-in and so lands on My boards too.
+// Anonymous allowlisted viewers must open a specific board URL.
+function HomeRoute() {
   const { isLoading, isAuthenticated } = useAuth();
-  const [location, setLocation] = useLocation();
-  const [checking, setChecking] = useState(() => isDefaultHomePath(location) && shouldAutoLand());
-
-  useEffect(() => {
-    if (!checking || isLoading) return;
-    if (!isAuthenticated) {
-      setChecking(false);
-      return;
-    }
-    markLanded();
-    let cancelled = false;
-    fetch("/api/me/boards", { credentials: "include" })
-      .then((res) => (res.ok ? (res.json() as Promise<MyBoardsResponse>) : null))
-      .then((data) => {
-        if (cancelled) return;
-        if (data?.landing) {
-          queryClient.setQueryData(["/api/me/boards"], data);
-          setLocation(data.landing, { replace: true });
-        } else {
-          setChecking(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setChecking(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [checking, isLoading, isAuthenticated, setLocation]);
-
-  if (checking) return <AuthLoading />;
-  return <>{children}</>;
-}
-
-function ProtectedSpoke() {
-  return (
-    <RequireWallboardView probePath="/api/access/global">
-      <HomeLanding>
-        <SpokeWallboard />
-      </HomeLanding>
-    </RequireWallboardView>
-  );
+  if (isLoading) return <AuthLoading />;
+  if (!isAuthenticated) return <LoginPage />;
+  return <Redirect to={MY_BOARDS_PATH} replace />;
 }
 
 function ProtectedMyBoards() {
@@ -176,21 +132,9 @@ function ProtectedMyBoards() {
   );
 }
 
-function NavStackWatcher() {
-  const [location] = useLocation();
-
-  useEffect(() => {
-    pushNavPath(location);
-  }, [location]);
-
-  return null;
-}
-
 function Router() {
-  useEffect(() => { recordEntryPoint(); }, []);
   return (
     <>
-      <NavStackWatcher />
       <Switch>
         <Route path="/admin" component={ProtectedAdmin} />
         <Route path="/reset-password">
@@ -199,7 +143,10 @@ function Router() {
         <Route path="/welcome-invite">
           <ResetPasswordPage mode="invite" />
         </Route>
-        <Route path="/spoke" component={ProtectedSpoke} />
+        {/* Legacy global-wallboard URL; follows the same rules as Home. */}
+        <Route path="/spoke">
+          <Redirect to="/" replace />
+        </Route>
         <Route path="/my-boards" component={ProtectedMyBoards} />
         <Route path="/:customerId/teams">
           {(params) => (
@@ -239,7 +186,7 @@ function Router() {
             </RequireWallboardView>
           )}
         </Route>
-        <Route path="/" component={ProtectedSpoke} />
+        <Route path="/" component={HomeRoute} />
         <Route component={NotFound} />
       </Switch>
     </>

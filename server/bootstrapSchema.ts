@@ -162,7 +162,7 @@ const SCHEMA_STATEMENTS: string[] = [
   // Agent performance reports (status log, daily summaries, roster, reasons).
   ...AGENT_ANALYTICS_SCHEMA,
 
-  // Per-user "My boards" landing shortcuts (after users/customers/teams/groups).
+  // Per-user "My boards" shortcuts (after users/customers/teams/groups).
   ...USER_BOARDS_SCHEMA,
 ];
 

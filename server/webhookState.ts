@@ -817,51 +817,6 @@ export function getStats(customerId: string): DailyStats {
   };
 }
 
-export function getGlobalStats(): DailyStats {
-  const agg: DailyStats = emptyStats();
-  agg.ringing = 0;
-  Array.from(tenants.values()).forEach((tenant) => {
-    const s = tenant.dailyStats;
-    const live = liveCalls(tenant);
-    agg.total += s.total;
-    agg.active += live.length;
-    agg.ringing! += live.filter((c) => c.status === "active").length;
-    agg.inbound += s.inbound;
-    agg.outbound += s.outbound;
-    agg.answered += s.answered;
-    agg.missed += s.missed;
-    agg.inboundAnswered += s.inboundAnswered;
-    agg.outboundAnswered += s.outboundAnswered;
-    agg.positive += s.positive;
-    agg.neutral += s.neutral;
-    agg.negative += s.negative;
-    agg.totalDuration += s.totalDuration;
-    agg.inboundTotalDuration += s.inboundTotalDuration;
-    agg.inboundDurationCount += s.inboundDurationCount;
-    agg.outboundTotalDuration += s.outboundTotalDuration;
-    agg.outboundDurationCount += s.outboundDurationCount;
-  });
-  return withAvgs(agg);
-}
-
-export function getPerCustomerStats(): Record<string, DailyStats> {
-  const result: Record<string, DailyStats> = {};
-  Array.from(tenants.keys()).forEach((customerId) => {
-    result[customerId] = getStats(customerId);
-  });
-  return result;
-}
-
-export function getGlobalRecentCalls(limit = 50): (CallData & { customerId: string })[] {
-  const all: (CallData & { customerId: string })[] = [];
-  Array.from(tenants.entries()).forEach(([customerId, tenant]) => {
-    Array.from(tenant.todayCalls.values()).forEach((call) => {
-      all.push({ ...call, customerId });
-    });
-  });
-  return all.sort((a, b) => b.timestamp - a.timestamp).slice(0, limit);
-}
-
 export function getAllTenantIds(): string[] {
   return Array.from(tenants.keys());
 }

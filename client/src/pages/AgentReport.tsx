@@ -1,11 +1,8 @@
 import { useMemo, useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useLocation } from "wouter";
-import { WallboardHeader } from "@/components/WallboardHeader";
-import { CompanyLogo } from "@/components/CompanyLogo";
+import { AppTopBar } from "@/components/AppTopBar";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Lock } from "lucide-react";
-import { useBackNav } from "@/lib/nav";
 import { addDays, presetRange, type Preset } from "@/lib/agentReport";
 import { SummaryTab } from "@/components/agentReport/SummaryTab";
 import { AgentDayTab } from "@/components/agentReport/AgentDayTab";
@@ -15,11 +12,8 @@ import type { SummaryResponse } from "@/components/agentReport/types";
 type Tab = "summary" | "day" | "reasons";
 
 export default function AgentReport({ customerId, groupSlug }: { customerId: string; groupSlug: string }) {
-  const [, navigate] = useLocation();
-  const { showBack, goBack } = useBackNav();
   const customerQuery = useQuery<{ name?: string }>({ queryKey: [`/api/customers/${customerId}`], staleTime: 60_000 });
   const companyName = customerQuery.data?.name || "";
-  const [logoUrl, setLogoUrl] = useState<string | null>(null);
 
   // Optional deep link: ?tab=day&agent=<userId>&date=YYYY-MM-DD
   const initial = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -35,13 +29,6 @@ export default function AgentReport({ customerId, groupSlug }: { customerId: str
   const [dayDate, setDayDate] = useState<string | null>(
     /^\d{4}-\d{2}-\d{2}$/.test(initial.get("date") || "") ? initial.get("date") : null,
   );
-
-  useEffect(() => {
-    fetch("/api/public/settings")
-      .then((r) => r.json())
-      .then((d) => setLogoUrl(d?.logoUrl || null))
-      .catch(() => {});
-  }, []);
 
   const range = today ? presetRange(preset, today, custom.from ? custom : { from: today, to: today }) : null;
   const base = `/api/customers/${customerId}/groups/${groupSlug}/agent-report`;
@@ -99,16 +86,7 @@ export default function AgentReport({ customerId, groupSlug }: { customerId: str
 
   return (
     <div className="flex flex-col h-screen bg-background overflow-hidden">
-      <WallboardHeader
-        logo={<CompanyLogo logoUrl={logoUrl} size={32} />}
-        title={title}
-        titleTestId="text-report-title"
-        subtitle="Agent performance"
-        connected={true}
-        hideConnection
-        showBack={showBack}
-        onBack={() => goBack(navigate)}
-      />
+      <AppTopBar title={title} titleTestId="text-report-title" subtitle="Agent performance" />
       <main className="flex-1 overflow-auto p-4 flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <nav className="inline-flex rounded-lg border bg-card p-0.5" data-testid="nav-report-tabs">
