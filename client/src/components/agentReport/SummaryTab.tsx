@@ -47,6 +47,8 @@ export function SummaryTab(props: {
   teamId: string;
   onTeam: (t: string) => void;
   teams: GroupTeam[];
+  /** Report opened for a single team: hide the team filter. */
+  lockTeam?: boolean;
   onOpenAgent: (userId: string, date?: string) => void;
 }) {
   const { base, today, preset, custom, teamId, teams } = props;
@@ -108,6 +110,7 @@ export function SummaryTab(props: {
     <div className="flex flex-col gap-4">
       <Card className="p-4 flex flex-wrap items-end gap-4">
         <RangePicker preset={preset} onPreset={props.onPreset} custom={custom} onCustom={props.onCustom} today={today} minDate={props.minDate} />
+        {!props.lockTeam && (
         <FilterField label="Team">
           <Select value={teamId || "all"} onValueChange={(v) => props.onTeam(v === "all" ? "" : v)}>
             <SelectTrigger className="h-8 w-[180px] text-xs" data-testid="select-team"><SelectValue /></SelectTrigger>
@@ -117,6 +120,7 @@ export function SummaryTab(props: {
             </SelectContent>
           </Select>
         </FilterField>
+        )}
         <FilterField label="Agent">
           <Select value={agentId || "all"} onValueChange={(v) => setAgentId(v === "all" ? "" : v)}>
             <SelectTrigger className="h-8 w-[180px] text-xs" data-testid="select-agent"><SelectValue /></SelectTrigger>

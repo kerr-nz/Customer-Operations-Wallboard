@@ -33,12 +33,17 @@ interface Deps {
   getCustomerTimezone: (customerId: string) => Promise<string | null>;
 }
 
-interface GroupInfo {
-  id: number;
+// The set of teams a report covers: a sub-wallboard (group) of teams, or a
+// single team opened from its own wallboard. Both use the same report logic.
+interface ScopeInfo {
+  kind: "group" | "team";
   name: string;
   slug: string;
   teams: { teamId: string; teamName: string }[];
 }
+
+const GROUP_BASE = "/api/customers/:customerId/groups/:slug/agent-report";
+const TEAM_BASE = "/api/customers/:customerId/teams/:teamId/agent-report";
 
 type Totals = { available: number; onCall: number; busy: number; offline: number; noData: number };
 
@@ -63,7 +68,7 @@ function pctOfLoggedIn(t: Totals) {
 export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
   const { pool, requireAuthorized, isAuthenticated, isAuthorizedAdmin, getCustomerTimezone } = deps;
 
-  async function loadGroup(customerId: string, slug: string): Promise<GroupInfo | null> {
+  async function loadGroup(customerId: string, slug: string): Promise<ScopeInfo | null> {
     const g = await pool.query("SELECT id, name, slug FROM customer_team_groups WHERE customer_id = $1 AND slug = $2", [customerId, slug]);
     if (!g.rows.length) return null;
     const t = await pool.query(
@@ -73,11 +78,21 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
       [g.rows[0].id],
     );
     return {
-      id: g.rows[0].id,
+      kind: "group",
       name: g.rows[0].name,
       slug: g.rows[0].slug,
       teams: t.rows.map((x: any) => ({ teamId: x.team_id, teamName: x.team_name })),
     };
+  }
+
+  async function loadTeam(customerId: string, teamId: string): Promise<ScopeInfo | null> {
+    const t = await pool.query(
+      "SELECT team_id, team_name FROM customer_teams WHERE customer_id = $1 AND team_id = $2 AND enabled = true",
+      [customerId, teamId],
+    );
+    if (!t.rows.length) return null;
+    const team = { teamId: t.rows[0].team_id as string, teamName: (t.rows[0].team_name as string) || (t.rows[0].team_id as string) };
+    return { kind: "team", name: team.teamName, slug: team.teamId, teams: [team] };
   }
 
   function parseRange(q: any, tz: string): { from: string; to: string } | string {
@@ -90,21 +105,26 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
     return { from: from < oldest ? oldest : from, to: to > today ? today : to };
   }
 
-  // Common context for group-scoped report endpoints.
+  // Common context for report endpoints. Routes under GROUP_BASE carry a
+  // :slug param, routes under TEAM_BASE a :teamId param; either way the
+  // handlers see a scope with a name and a list of teams.
   async function context(req: any, res: any) {
-    const { customerId, slug } = req.params;
+    const { customerId } = req.params;
     const tz = await getCustomerTimezone(customerId);
     if (!tz) {
       res.status(404).json({ error: "Customer not found" });
       return null;
     }
-    const group = await loadGroup(customerId, slug);
+    const isTeam = typeof req.params.teamId === "string";
+    const group = isTeam ? await loadTeam(customerId, req.params.teamId) : await loadGroup(customerId, req.params.slug);
     if (!group) {
-      res.status(404).json({ error: "Sub-wallboard not found" });
+      res.status(404).json({ error: isTeam ? "Team not found" : "Sub-wallboard not found" });
       return null;
     }
     return { customerId: customerId as string, tz, group };
   }
+
+  const scopeJson = (g: ScopeInfo) => ({ kind: g.kind, name: g.name, slug: g.slug, teams: g.teams });
 
   function catalogueIndex(cat: ReasonCatalogueEntry[]) {
     const m = new Map<string, ReasonCatalogueEntry>();
@@ -120,7 +140,7 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
   }
 
   // --- Team summary ---------------------------------------------------------
-  app.get("/api/customers/:customerId/groups/:slug/agent-report/summary", requireAuthorized, async (req: any, res) => {
+  const summaryHandler: RequestHandler = async (req: any, res) => {
     try {
       const ctx = await context(req, res);
       if (!ctx) return;
@@ -229,7 +249,7 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
       });
 
       res.json({
-        group: { name: group.name, slug: group.slug, teams: group.teams },
+        group: scopeJson(group),
         timezone: tz,
         today: localDate(Date.now(), tz),
         logRetentionDays: LOG_RETENTION_DAYS,
@@ -245,10 +265,10 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
       console.error("[agent-report] summary failed:", err);
       res.status(500).json({ error: "Failed to build report" });
     }
-  });
+  };
 
   // --- Agent day detail --------------------------------------------------------
-  app.get("/api/customers/:customerId/groups/:slug/agent-report/agent/:userId/day", requireAuthorized, async (req: any, res) => {
+  const dayHandler: RequestHandler = async (req: any, res) => {
     try {
       const ctx = await context(req, res);
       if (!ctx) return;
@@ -326,10 +346,10 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
       console.error("[agent-report] agent day failed:", err);
       res.status(500).json({ error: "Failed to load agent day" });
     }
-  });
+  };
 
   // --- Reasons report ---------------------------------------------------------
-  app.get("/api/customers/:customerId/groups/:slug/agent-report/reasons", requireAuthorized, async (req: any, res) => {
+  const reasonsHandler: RequestHandler = async (req: any, res) => {
     try {
       const ctx = await context(req, res);
       if (!ctx) return;
@@ -399,7 +419,7 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
       };
 
       res.json({
-        group: { name: group.name, slug: group.slug, teams: group.teams },
+        group: scopeJson(group),
         range: { ...range, days: dates.length },
         today: localDate(Date.now(), tz),
         agentCount: userIds.size,
@@ -420,7 +440,14 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
       console.error("[agent-report] reasons failed:", err);
       res.status(500).json({ error: "Failed to build reasons report" });
     }
-  });
+  };
+
+  // Same handlers for a group (sub-wallboard) and for a single team.
+  for (const base of [GROUP_BASE, TEAM_BASE]) {
+    app.get(`${base}/summary`, requireAuthorized, summaryHandler);
+    app.get(`${base}/agent/:userId/day`, requireAuthorized, dayHandler);
+    app.get(`${base}/reasons`, requireAuthorized, reasonsHandler);
+  }
 
   // --- Reason catalogue: one list per company, admin only ------------------------
   app.get("/api/admin/customers/:customerId/agent-reasons", isAuthenticated, isAuthorizedAdmin, async (req: any, res) => {

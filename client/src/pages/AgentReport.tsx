@@ -11,7 +11,10 @@ import type { SummaryResponse } from "@/components/agentReport/types";
 
 type Tab = "summary" | "day" | "reasons";
 
-export default function AgentReport({ customerId, groupSlug }: { customerId: string; groupSlug: string }) {
+/** The report covers either a sub-wallboard (group) or one team. */
+export type AgentReportScope = { kind: "group"; groupSlug: string } | { kind: "team"; teamId: string };
+
+export default function AgentReport({ customerId, scope }: { customerId: string; scope: AgentReportScope }) {
   const customerQuery = useQuery<{ name?: string }>({ queryKey: [`/api/customers/${customerId}`], staleTime: 60_000 });
   const companyName = customerQuery.data?.name || "";
 
@@ -31,7 +34,10 @@ export default function AgentReport({ customerId, groupSlug }: { customerId: str
   );
 
   const range = today ? presetRange(preset, today, custom.from ? custom : { from: today, to: today }) : null;
-  const base = `/api/customers/${customerId}/groups/${groupSlug}/agent-report`;
+  const isTeam = scope.kind === "team";
+  const base = isTeam
+    ? `/api/customers/${customerId}/teams/${encodeURIComponent(scope.teamId)}/agent-report`
+    : `/api/customers/${customerId}/groups/${scope.groupSlug}/agent-report`;
 
   // The agent list and group info come from the summary for the current range.
   const listQs = new URLSearchParams(range ? { from: range.from, to: range.to } : {}).toString();
@@ -67,7 +73,7 @@ export default function AgentReport({ customerId, groupSlug }: { customerId: str
     return (
       <div className="flex items-center justify-center h-screen bg-background">
         <p className="text-muted-foreground" data-testid="text-report-error">
-          {String((listQuery.error as Error)?.message || "").startsWith("404") ? "Sub-wallboard not found" : "Couldn't load the report"}
+          {String((listQuery.error as Error)?.message || "").startsWith("404") ? (isTeam ? "Team not found" : "Sub-wallboard not found") : "Couldn't load the report"}
         </p>
       </div>
     );
@@ -105,9 +111,11 @@ export default function AgentReport({ customerId, groupSlug }: { customerId: str
             ))}
           </nav>
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span>
-              Teams on this board: {group.teams.map((t) => t.teamName).join(", ") || "none"}
-            </span>
+            {!isTeam && (
+              <span>
+                Teams on this board: {group.teams.map((t) => t.teamName).join(", ") || "none"}
+              </span>
+            )}
             <Badge variant="outline" className="gap-1 text-[10px]">
               <Lock className="w-3 h-3" /> Login required
             </Badge>
@@ -129,6 +137,7 @@ export default function AgentReport({ customerId, groupSlug }: { customerId: str
             teamId={teamId}
             onTeam={setTeamId}
             teams={group.teams}
+            lockTeam={isTeam}
             onOpenAgent={openAgentDay}
           />
         )}
@@ -163,6 +172,7 @@ export default function AgentReport({ customerId, groupSlug }: { customerId: str
             teamId={teamId}
             onTeam={setTeamId}
             teams={group.teams}
+            lockTeam={isTeam}
           />
         )}
       </main>

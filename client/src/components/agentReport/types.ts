@@ -3,6 +3,14 @@ export interface GroupTeam {
   teamName: string;
 }
 
+/** The teams a report covers: a sub-wallboard (group) or a single team. */
+export interface ReportScope {
+  kind: "group" | "team";
+  name: string;
+  slug: string;
+  teams: GroupTeam[];
+}
+
 export interface KpiSet {
   loggedIn: number;
   available: number | null;
@@ -32,7 +40,7 @@ export interface AgentRow {
 }
 
 export interface SummaryResponse {
-  group: { name: string; slug: string; teams: GroupTeam[] };
+  group: ReportScope;
   timezone: string;
   today: string;
   logRetentionDays: number;
@@ -105,7 +113,7 @@ export interface ReasonRow {
 }
 
 export interface ReasonsResponse {
-  group: { name: string; slug: string; teams: GroupTeam[] };
+  group: ReportScope;
   range: { from: string; to: string; days: number };
   today: string;
   agentCount: number;

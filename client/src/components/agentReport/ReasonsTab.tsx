@@ -18,6 +18,8 @@ export function ReasonsTab(props: {
   teamId: string;
   onTeam: (t: string) => void;
   teams: GroupTeam[];
+  /** Report opened for a single team: hide the team filter. */
+  lockTeam?: boolean;
 }) {
   const range = presetRange(props.preset, props.today, props.custom);
   const qs = new URLSearchParams({ from: range.from, to: range.to, ...(props.teamId ? { teamId: props.teamId } : {}) });
@@ -32,6 +34,7 @@ export function ReasonsTab(props: {
     <div className="flex flex-col gap-4">
       <Card className="p-4 flex flex-wrap items-end gap-4">
         <RangePicker preset={props.preset} onPreset={props.onPreset} custom={props.custom} onCustom={props.onCustom} today={props.today} minDate={props.minDate} />
+        {!props.lockTeam && (
         <FilterField label="Team">
           <Select value={props.teamId || "all"} onValueChange={(v) => props.onTeam(v === "all" ? "" : v)}>
             <SelectTrigger className="h-8 w-[180px] text-xs" data-testid="select-reasons-team"><SelectValue /></SelectTrigger>
@@ -41,6 +44,7 @@ export function ReasonsTab(props: {
             </SelectContent>
           </Select>
         </FilterField>
+        )}
         <div className="ml-auto self-center">
           <RetentionNote>Daily summaries kept for 1 year</RetentionNote>
         </div>

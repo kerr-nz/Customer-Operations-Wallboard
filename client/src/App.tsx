@@ -155,6 +155,16 @@ function Router() {
             </RequireWallboardView>
           )}
         </Route>
+        <Route path="/:customerId/team/:teamId/agents">
+          {(params) => (
+            <RequireLogin>
+              <AgentReport
+                customerId={(params as { customerId: string }).customerId}
+                scope={{ kind: "team", teamId: (params as { teamId: string }).teamId }}
+              />
+            </RequireLogin>
+          )}
+        </Route>
         <Route path="/:customerId/team/:teamId">
           {(params) => (
             <RequireWallboardView probePath={`/api/access/customer/${(params as { customerId: string; teamId: string }).customerId}`}>
@@ -167,7 +177,7 @@ function Router() {
             <RequireLogin>
               <AgentReport
                 customerId={(params as { customerId: string }).customerId}
-                groupSlug={(params as { groupSlug: string }).groupSlug}
+                scope={{ kind: "group", groupSlug: (params as { groupSlug: string }).groupSlug }}
               />
             </RequireLogin>
           )}

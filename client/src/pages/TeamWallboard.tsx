@@ -30,7 +30,9 @@ import {
   Headphones,
   UserCheck,
   UserX,
+  BarChart3,
 } from "lucide-react";
+import { Link } from "wouter";
 import { boardKey } from "@shared/boards";
 import { AppTopBar } from "@/components/AppTopBar";
 import { getBusyLabel } from "@shared/availability";
@@ -175,7 +177,7 @@ function formatDuration(timestamp: number): string {
   return `${hrs}h ${mins}m`;
 }
 
-function AgentRoster({ agents, calls }: { agents: TeamAgent[]; calls: CallData[] }) {
+function AgentRoster({ agents, calls, reportHref }: { agents: TeamAgent[]; calls: CallData[]; reportHref?: string }) {
   const [, setTick] = useState(0);
   useEffect(() => { const i = setInterval(() => setTick(t => t + 1), 5000); return () => clearInterval(i); }, []);
 
@@ -200,7 +202,15 @@ function AgentRoster({ agents, calls }: { agents: TeamAgent[]; calls: CallData[]
           <Users className="w-4 h-4 text-muted-foreground" />
           <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Agents</h3>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {reportHref && (
+            <Link href={reportHref}>
+              <Button size="sm" variant="outline" className="gap-1.5" data-testid="link-agent-performance">
+                <BarChart3 className="w-3.5 h-3.5" />
+                Agent performance
+              </Button>
+            </Link>
+          )}
           <Tooltip>
             <TooltipTrigger>
               <Badge variant="secondary" className="text-xs tabular-nums gap-1">
@@ -499,7 +509,11 @@ export default function TeamWallboard({ customerId, teamId }: TeamWallboardProps
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0">
           <div className="min-h-[300px]">
-            <AgentRoster agents={agents} calls={calls} />
+            <AgentRoster
+              agents={agents}
+              calls={calls}
+              reportHref={`/${customerId}/team/${encodeURIComponent(teamId)}/agents`}
+            />
           </div>
           <div className="min-h-[300px]">
             <ActiveCallsQueue calls={calls} teamId={teamId} />
