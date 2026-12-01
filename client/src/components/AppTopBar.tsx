@@ -69,30 +69,47 @@ interface AppTopBarProps {
   boardKey?: string;
 }
 
-// The one top bar used on every page. Navigation is always: Home (My boards)
-// → pick a tile. Only the pin star varies by page.
+// The one top bar used on every page. Navigation is always: My boards (the
+// centered button, or the logo) → pick a tile. Only the pin star varies by page.
 export function AppTopBar({ title, subtitle, titleTestId = "text-page-title", connected, boardKey }: AppTopBarProps) {
   const { logoUrl } = useCompanyName();
   const { isAdmin } = useAuth();
 
   return (
-    <header className="flex items-center justify-between gap-4 px-4 py-3 border-b flex-wrap" data-testid="app-top-bar">
-      <div className="flex items-center gap-3 min-w-0">
+    <header
+      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:gap-4"
+      data-testid="app-top-bar"
+    >
+      <Link
+        href={MY_BOARDS_PATH}
+        className="flex items-center gap-2 min-w-0 rounded-md px-1 -mx-1 py-1 -my-1 cursor-pointer hover-elevate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:justify-self-start"
+        title="Go to My boards"
+        aria-label={`${title} — go to My boards`}
+        data-testid="link-logo-home"
+      >
+        <CompanyLogo logoUrl={logoUrl} size={32} />
+        <div className="min-w-0">
+          <h1 className="text-sm font-semibold leading-none truncate" data-testid={titleTestId}>{title}</h1>
+          <p className="text-xs text-muted-foreground leading-none mt-0.5 truncate">{subtitle}</p>
+        </div>
+      </Link>
+
+      <div className="order-last w-full flex justify-center lg:order-none lg:w-auto">
         <Link href={MY_BOARDS_PATH}>
-          <Button size="icon" variant="ghost" title="Home — My boards" data-testid="button-home">
-            <Home className="w-4 h-4" />
+          <Button
+            variant="outline"
+            size="lg"
+            className="gap-2 border-2 text-base font-semibold"
+            title="Home — My boards"
+            data-testid="button-home"
+          >
+            <Home className="w-5 h-5" />
+            My boards
           </Button>
         </Link>
-        <div className="flex items-center gap-2 min-w-0">
-          <CompanyLogo logoUrl={logoUrl} size={32} />
-          <div className="min-w-0">
-            <h1 className="text-sm font-semibold leading-none truncate" data-testid={titleTestId}>{title}</h1>
-            <p className="text-xs text-muted-foreground leading-none mt-0.5 truncate">{subtitle}</p>
-          </div>
-        </div>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-end gap-3 lg:justify-self-end">
         {boardKey && <PinBoardToggle boardKey={boardKey} />}
         <LiveClock />
         {connected !== undefined && (
