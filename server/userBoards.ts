@@ -133,16 +133,14 @@ export async function getMyBoards(userId: string): Promise<MyBoardsResponse> {
   return { boards };
 }
 
-// All boards an admin can assign: active customers' dashboards, their
-// all-teams boards, their enabled teams, and their groups. Grouped by customer (customer name order).
+// Boards listed for browsing and admin assignment: active customers'
+// dashboards, their all-teams boards and their groups, grouped by customer
+// (customer name order). Individual team boards are deliberately left out —
+// customers with many teams use groups instead — but teams can still be
+// pinned from the team wallboard's top-bar star (validateBoardKeys accepts them).
 export async function listSelectableBoards(): Promise<BoardInfo[]> {
-  const [customers, teams, groups] = await Promise.all([
+  const [customers, groups] = await Promise.all([
     pool.query("SELECT id, name FROM customers WHERE active = true ORDER BY LOWER(name)"),
-    pool.query(
-      `SELECT ct.customer_id, ct.team_id, ct.team_name FROM customer_teams ct
-       JOIN customers c ON c.id = ct.customer_id AND c.active = true
-       WHERE ct.enabled = true ORDER BY LOWER(ct.team_name)`
-    ),
     pool.query(
       `SELECT g.id, g.customer_id, g.name, g.slug FROM customer_team_groups g
        JOIN customers c ON c.id = g.customer_id AND c.active = true
@@ -166,13 +164,6 @@ export async function listSelectableBoards(): Promise<BoardInfo[]> {
       boards.push({
         key: boardKey(ref), kind: "group", customerId: c.id, customerName: c.name,
         groupId: g.id, name: g.name, url: boardUrl(ref, g.slug),
-      });
-    }
-    for (const t of teams.rows.filter((t: any) => t.customer_id === c.id)) {
-      const ref: BoardRef = { kind: "team", customerId: c.id, teamId: t.team_id };
-      boards.push({
-        key: boardKey(ref), kind: "team", customerId: c.id, customerName: c.name,
-        teamId: t.team_id, name: t.team_name, url: boardUrl(ref),
       });
     }
   }
@@ -270,8 +261,8 @@ export function registerMyBoardsRoutes(app: Express, isAuthenticated: RequestHan
     res.json(await getMyBoards(userId));
   });
 
-  // Directory of every active board, for any signed-in user to browse and
-  // pin. Navigation only — every board is viewable by everyone today.
+  // Directory of active boards (no individual teams), for any signed-in user
+  // to browse and pin. Navigation only — every board is viewable by everyone.
   app.get("/api/boards", isAuthenticated, async (_req, res) => {
     res.json(await listSelectableBoards());
   });
