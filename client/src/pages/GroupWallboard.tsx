@@ -11,6 +11,7 @@ import {
 import { useState, useEffect, useMemo } from "react";
 import { Link } from "wouter";
 import { boardKey } from "@shared/boards";
+import { pickTeamDisplayName } from "@shared/teamNames";
 import type { TeamStats, CallData } from "@shared/schema";
 import { aggregateTeamStats, getSlaStatus, getTeamAvgWaitTime, formatWaitTime, slaCardClass } from "@/lib/teamStats";
 
@@ -85,7 +86,7 @@ export default function GroupWallboard({ customerId, groupSlug }: GroupWallboard
         const avgWait = getTeamAvgWaitTime(ts);
         return {
           id: gt.teamId,
-          displayName: ws?.displayName || gt.teamName,
+          displayName: pickTeamDisplayName(gt.teamId, ws?.displayName, gt.teamName),
           totalMembers: ws?.totalMembers ?? 0,
           totalAvailable: ws?.totalAvailable ?? 0,
           activeCalls: ts?.active ?? 0,

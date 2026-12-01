@@ -52,6 +52,7 @@ import {
 import type { CallData, Customer, AuthorizedUser, CustomerTeam, TeamAgent, TeamSummary } from "@shared/schema";
 import { insertCustomerSchema, insertAuthorizedUserSchema } from "@shared/schema";
 import { parseAgentAvailability } from "@shared/availability";
+import { applyStoredTeamName, applyStoredTeamNames, isPlaceholderTeamName } from "@shared/teamNames";
 import { isAuthenticated, getSession, sendInviteEmail } from "./auth";
 import { log } from "./index";
 import {
@@ -119,6 +120,30 @@ async function getCustomer(customerId: string): Promise<Customer | null> {
     defaultRegion: row.default_region || "world",
     createdAt: row.created_at,
   };
+}
+
+// Stored team names for a customer, used to replace placeholder live team
+// names (equal to the team ID) before sending team data to viewers.
+async function loadStoredTeamNames(customerId: string): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  try {
+    const result = await pool.query(
+      "SELECT team_id, team_name FROM customer_teams WHERE customer_id = $1",
+      [customerId]
+    );
+    for (const row of result.rows) {
+      if (row.team_name) names.set(row.team_id, row.team_name);
+    }
+  } catch (err) {
+    console.error(`[teams] Failed to load stored team names for ${customerId}:`, err);
+  }
+  return names;
+}
+
+async function teamSummariesWithStoredNames(customerId: string): Promise<TeamSummary[]> {
+  const summaries = getAllTeamSummaries(customerId);
+  if (!summaries.some((s) => isPlaceholderTeamName(s.id, s.displayName))) return summaries;
+  return applyStoredTeamNames(summaries, await loadStoredTeamNames(customerId));
 }
 
 async function ensureTeamInDb(customerId: string, teamId: string, teamName: string): Promise<void> {
@@ -508,7 +533,7 @@ export async function registerRoutes(
         agents: teamState?.agents || [],
         stats: getTeamStats(custId, tId),
         recentCalls: teamCalls,
-        teams: getAllTeamSummaries(custId),
+        teams: await teamSummariesWithStoredNames(custId),
       }));
 
       ws.on("close", () => {
@@ -534,6 +559,9 @@ export async function registerRoutes(
       return;
     }
 
+    const initTeams = await teamSummariesWithStoredNames(customerId);
+    if (ws.readyState !== WebSocket.OPEN) return;
+
     ws.send(
       JSON.stringify({
         type: "init",
@@ -541,7 +569,7 @@ export async function registerRoutes(
         recentCalls: getRecentCalls(customerId),
         customerName: customer.name,
         defaultRegion: customer.defaultRegion || "world",
-        teams: getAllTeamSummaries(customerId),
+        teams: initTeams,
         teamStatsMap: getAllTeamStats(customerId),
       })
     );
@@ -2622,25 +2650,39 @@ function handleUserAvailability(customerId: string, event: any) {
     }
   }
 
-  for (const teamId of affectedTeamIds) {
-    const teamState = getTeamState(customerId, teamId);
-    if (teamState) {
-      broadcastToTeam(customerId, teamId, {
-        type: "team.availability",
-        teamId,
-        summary: teamState.summary,
-        agents: teamState.agents,
-        stats: teamState.stats,
-      });
-      broadcast(customerId, {
-        type: "team.availability",
-        teamId,
-        summary: teamState.summary,
-        agents: teamState.agents,
-        stats: teamState.stats,
-      });
-      broadcast(customerId, { type: "team.stats", teamId, stats: teamState.stats });
+  const sendTeamUpdates = (storedNames: ReadonlyMap<string, string>) => {
+    for (const teamId of affectedTeamIds) {
+      const teamState = getTeamState(customerId, teamId);
+      if (teamState) {
+        const summary = applyStoredTeamName(teamState.summary, storedNames);
+        broadcastToTeam(customerId, teamId, {
+          type: "team.availability",
+          teamId,
+          summary,
+          agents: teamState.agents,
+          stats: teamState.stats,
+        });
+        broadcast(customerId, {
+          type: "team.availability",
+          teamId,
+          summary,
+          agents: teamState.agents,
+          stats: teamState.stats,
+        });
+        broadcast(customerId, { type: "team.stats", teamId, stats: teamState.stats });
+      }
     }
+  };
+  // Only hit the database when a placeholder name (equal to the team ID)
+  // would otherwise be sent to viewers.
+  const needsStoredNames = affectedTeamIds.some((teamId) => {
+    const s = getTeamState(customerId, teamId)?.summary;
+    return !!s && isPlaceholderTeamName(teamId, s.displayName);
+  });
+  if (needsStoredNames) {
+    loadStoredTeamNames(customerId).then(sendTeamUpdates);
+  } else {
+    sendTeamUpdates(new Map());
   }
 
   if (affectedTeamIds.length > 0) {
