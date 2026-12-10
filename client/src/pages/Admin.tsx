@@ -43,6 +43,7 @@ import { AppTopBar } from "@/components/AppTopBar";
 import { useQueryClient } from "@tanstack/react-query";
 import { COMPANY_BRANDING_QUERY_KEY } from "@/hooks/useCompanyName";
 import { useAuth } from "@/hooks/use-auth";
+import { ENLIGHTEN_SETTING_KEY, DEFAULT_ENLIGHTEN_BASE_URL } from "@shared/enlighten";
 
 // API error payloads can be either a plain string or a Zod flatten() object
 // ({ formErrors, fieldErrors }). Always reduce to a renderable string.
@@ -1012,6 +1013,7 @@ function SpokeSettings({
   const [localCompanyName, setLocalCompanyName] = useState(companyName);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [logoChanged, setLogoChanged] = useState(false);
+  const [enlightenUrl, setEnlightenUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
@@ -1028,6 +1030,7 @@ function SpokeSettings({
             onCompanyNameChange(data.app_company_name);
           }
           setLogoPreview(data.app_company_logo || null);
+          setEnlightenUrl(data[ENLIGHTEN_SETTING_KEY] ?? "");
         }
       } catch {}
     };
@@ -1065,6 +1068,7 @@ function SpokeSettings({
       const body: Record<string, unknown> = {
         spoke_timezone: spokeTz,
         app_company_name: nameToSave,
+        [ENLIGHTEN_SETTING_KEY]: enlightenUrl.trim(),
       };
       if (logoChanged) {
         body.app_company_logo = logoPreview ?? "";
@@ -1080,6 +1084,10 @@ function SpokeSettings({
         onCompanyNameChange(nameToSave);
         onLogoChange();
         setLogoChanged(false);
+        try {
+          const saved = await res.json();
+          setEnlightenUrl(saved?.[ENLIGHTEN_SETTING_KEY] ?? "");
+        } catch {}
         toast({ title: "Settings saved" });
       } else {
         let description: string | undefined;
@@ -1117,6 +1125,21 @@ function SpokeSettings({
               onChange={(e) => setLocalCompanyName(e.target.value)}
               placeholder="Your Company Name"
               data-testid="input-company-name"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="enlighten-url" className="text-sm">Enlighten URL</Label>
+            <p className="text-xs text-muted-foreground">
+              Base address of Enlighten. The company wallboard's Sentiment panel links its Positive and Negative rows to
+              today's matching calls there. Leave empty to hide those buttons. Default: {DEFAULT_ENLIGHTEN_BASE_URL}
+            </p>
+            <Input
+              id="enlighten-url"
+              type="url"
+              value={enlightenUrl}
+              onChange={(e) => setEnlightenUrl(e.target.value)}
+              placeholder={DEFAULT_ENLIGHTEN_BASE_URL}
+              data-testid="input-enlighten-url"
             />
           </div>
           <div className="flex flex-col gap-1.5">

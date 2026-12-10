@@ -14,12 +14,14 @@ interface DashboardProps {
 export default function Dashboard({ customerId }: DashboardProps) {
   const { stats, calls, connected, customerName, defaultRegion } = useWebSocket(customerId);
   const [companyName, setCompanyName] = useState("Your Company Name");
+  const [enlightenUrl, setEnlightenUrl] = useState<string | null>(null);
 
   useEffect(() => {
     fetch(`/api/customers/${customerId}`)
       .then((res) => res.json())
       .then((data) => {
         if (data?.companyName) setCompanyName(data.companyName);
+        setEnlightenUrl(typeof data?.enlightenUrl === "string" && data.enlightenUrl ? data.enlightenUrl : null);
       })
       .catch(() => {});
   }, [customerId]);
@@ -51,7 +53,7 @@ export default function Dashboard({ customerId }: DashboardProps) {
           </div>
 
           <div className="flex flex-col gap-4 min-h-0">
-            <SentimentPanel stats={stats} />
+            <SentimentPanel stats={stats} enlightenUrl={enlightenUrl} />
             <div className="flex-1 min-h-[200px]">
               <CallFeed calls={calls} />
             </div>

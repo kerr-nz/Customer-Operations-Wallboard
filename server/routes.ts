@@ -63,6 +63,7 @@ import {
   runSummaryJobs,
   purgeOldData,
 } from "./agentAnalytics/store";
+import { ENLIGHTEN_SETTING_KEY, DEFAULT_ENLIGHTEN_BASE_URL, normalizeEnlightenBaseUrl } from "@shared/enlighten";
 import { registerAgentAnalyticsRoutes } from "./agentAnalytics/routes";
 import {
   USER_BOARDS_SCHEMA,
@@ -403,6 +404,12 @@ export async function registerRoutes(
   );
   await pool.query(
     "INSERT INTO app_settings (key, value) VALUES ('app_company_logo', '') ON CONFLICT (key) DO NOTHING"
+  );
+  // Enlighten base address for the sentiment panel deep links. An admin can clear it
+  // (stored as '') to hide the buttons, so never overwrite an existing row.
+  await pool.query(
+    "INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING",
+    [ENLIGHTEN_SETTING_KEY, DEFAULT_ENLIGHTEN_BASE_URL]
   );
 
   // Clear any previously persisted invalid logo value (not a data:image/ URL) so the header
@@ -862,17 +869,22 @@ export async function registerRoutes(
     const { customerId } = req.params;
     const customer = await getCustomer(customerId);
     if (!customer) return res.status(404).json({ error: "Customer not found" });
-    const settingResult = await pool.query("SELECT key, value FROM app_settings WHERE key IN ('app_company_name', 'app_company_logo')");
+    const settingResult = await pool.query(
+      "SELECT key, value FROM app_settings WHERE key IN ('app_company_name', 'app_company_logo', $1)",
+      [ENLIGHTEN_SETTING_KEY]
+    );
     const settings: Record<string, string> = {};
     for (const row of settingResult.rows) settings[row.key] = row.value;
     const companyName = settings["app_company_name"] || "Your Company Name";
     const logoUrl = settings["app_company_logo"] || null;
+    const enlightenUrl = normalizeEnlightenBaseUrl(settings[ENLIGHTEN_SETTING_KEY] ?? "");
     res.json({
       id: customer.id,
       name: customer.name,
       active: customer.active,
       companyName,
       logoUrl,
+      enlightenUrl,
     });
   });
 
@@ -1666,6 +1678,7 @@ export async function registerRoutes(
   app.patch("/api/admin/settings", isAuthenticated, isAuthorizedAdmin, async (req, res) => {
     try {
       const { spoke_timezone, app_company_name, app_company_logo } = req.body;
+      const enlightenInput = req.body?.[ENLIGHTEN_SETTING_KEY];
 
       // Validate the logo before writing anything so a bad value cannot leave a partial save.
       const removingLogo = app_company_logo === null || app_company_logo === "";
@@ -1684,6 +1697,28 @@ export async function registerRoutes(
         }
       }
 
+      // Enlighten base URL: empty clears it (hides the wallboard buttons); otherwise http/https only.
+      let enlightenToSave: string | undefined;
+      if (enlightenInput !== undefined) {
+        if (enlightenInput === null || (typeof enlightenInput === "string" && enlightenInput.trim() === "")) {
+          enlightenToSave = "";
+        } else {
+          const normalized = typeof enlightenInput === "string" ? normalizeEnlightenBaseUrl(enlightenInput) : null;
+          if (!normalized) {
+            return res.status(400).json({
+              error: "Enlighten URL must be a valid http:// or https:// address, or empty to hide the buttons.",
+            });
+          }
+          enlightenToSave = normalized;
+        }
+      }
+
+      if (enlightenToSave !== undefined) {
+        await pool.query(
+          "INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = $2",
+          [ENLIGHTEN_SETTING_KEY, enlightenToSave]
+        );
+      }
       if (spoke_timezone !== undefined) {
         await pool.query(
           "INSERT INTO app_settings (key, value) VALUES ('spoke_timezone', $1) ON CONFLICT (key) DO UPDATE SET value = $1",
