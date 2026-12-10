@@ -33,3 +33,16 @@ export function buildEnlightenExploreUrl(baseUrl: string, sentiment: EnlightenSe
   url.searchParams.set("sentiment", sentiment);
   return url.toString();
 }
+
+/** Builds the Enlighten call viewer link for a single call (interaction) ID. */
+export function buildEnlightenCallUrl(baseUrl: string, callId: string): string | null {
+  const base = normalizeEnlightenBaseUrl(baseUrl);
+  const id = callId.trim();
+  if (!base || !id) return null;
+  const url = new URL(base);
+  url.pathname = `${url.pathname.replace(/\/+$/, "")}/viewer`;
+  url.search = "";
+  url.hash = "";
+  url.searchParams.set("interaction_id", id);
+  return url.toString();
+}

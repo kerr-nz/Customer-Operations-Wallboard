@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { CallData } from "@shared/schema";
 import { formatSeconds, formatTime } from "@/lib/format";
+import { EnlightenCallLink } from "@/components/EnlightenCallLink";
 import {
   PhoneIncoming,
   PhoneOutgoing,
@@ -16,9 +17,11 @@ import {
 
 interface CallFeedProps {
   calls: CallData[];
+  /** Enlighten base address; when null/empty the per-call Enlighten buttons are hidden. */
+  enlightenUrl?: string | null;
 }
 
-export function CallFeed({ calls }: CallFeedProps) {
+export function CallFeed({ calls, enlightenUrl }: CallFeedProps) {
   return (
     <Card className="p-4 flex flex-col gap-3 h-full" data-testid="call-feed">
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -41,7 +44,7 @@ export function CallFeed({ calls }: CallFeedProps) {
         ) : (
           <div className="flex flex-col gap-2">
             {calls.map((call) => (
-              <CallItem key={call.id} call={call} />
+              <CallItem key={call.id} call={call} enlightenUrl={enlightenUrl} />
             ))}
           </div>
         )}
@@ -63,7 +66,7 @@ function getStatusInfo(call: CallData): { label: string; colorClass: string; bgC
   return { label: "Completed", colorClass: "text-indigo-400 dark:text-indigo-300", bgClass: "", isLive: false };
 }
 
-function CallItem({ call }: { call: CallData }) {
+function CallItem({ call, enlightenUrl }: { call: CallData; enlightenUrl?: string | null }) {
   const isInbound = call.direction === "inbound";
   const { label, colorClass, bgClass, isLive } = getStatusInfo(call);
 
@@ -155,6 +158,8 @@ function CallItem({ call }: { call: CallData }) {
           {formatTime(call.startedAt)}
         </span>
       </div>
+
+      <EnlightenCallLink call={call} enlightenUrl={enlightenUrl} />
     </div>
   );
 }

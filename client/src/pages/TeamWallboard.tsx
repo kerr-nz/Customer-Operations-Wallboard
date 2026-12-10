@@ -35,6 +35,7 @@ import {
 import { Link } from "wouter";
 import { boardKey } from "@shared/boards";
 import { AppTopBar } from "@/components/AppTopBar";
+import { EnlightenCallLink } from "@/components/EnlightenCallLink";
 import { getBusyLabel } from "@shared/availability";
 
 interface TeamWallboardProps {
@@ -331,7 +332,7 @@ function AgentRow({ agent, calls }: { agent: TeamAgent; calls: CallData[] }) {
   );
 }
 
-function ActiveCallsQueue({ calls, teamId }: { calls: CallData[]; teamId: string }) {
+function ActiveCallsQueue({ calls, teamId, enlightenUrl }: { calls: CallData[]; teamId: string; enlightenUrl: string | null }) {
   const activeCalls = useMemo(() => {
     return calls.filter(c => c.status === "active" || (c.status === "answered" && c.duration === null));
   }, [calls]);
@@ -371,13 +372,13 @@ function ActiveCallsQueue({ calls, teamId }: { calls: CallData[]; teamId: string
         ) : (
           <div className="flex flex-col gap-1.5">
             {activeCalls.map(call => (
-              <TeamCallItem key={call.id} call={call} teamId={teamId} />
+              <TeamCallItem key={call.id} call={call} teamId={teamId} enlightenUrl={enlightenUrl} />
             ))}
             {activeCalls.length > 0 && recentCompleted.length > 0 && (
               <div className="border-t my-1" />
             )}
             {recentCompleted.map(call => (
-              <TeamCallItem key={call.id} call={call} teamId={teamId} />
+              <TeamCallItem key={call.id} call={call} teamId={teamId} enlightenUrl={enlightenUrl} />
             ))}
           </div>
         )}
@@ -399,7 +400,7 @@ function getCallStatusInfo(call: CallData): { label: string; colorClass: string;
   return { label: "Completed", colorClass: "text-indigo-400 dark:text-indigo-300", bgClass: "", isLive: false };
 }
 
-function TeamCallItem({ call, teamId }: { call: CallData; teamId: string }) {
+function TeamCallItem({ call, teamId, enlightenUrl }: { call: CallData; teamId: string; enlightenUrl: string | null }) {
   const isInbound = call.direction === "inbound";
   const { label, colorClass, bgClass, isLive } = getCallStatusInfo(call);
 
@@ -460,6 +461,8 @@ function TeamCallItem({ call, teamId }: { call: CallData; teamId: string }) {
         <span className={`text-[10px] font-medium uppercase ${colorClass}`}>{label}</span>
         <span className="text-[10px] text-muted-foreground tabular-nums">{formatTime(call.startedAt)}</span>
       </div>
+
+      <EnlightenCallLink call={call} enlightenUrl={enlightenUrl} />
     </div>
   );
 }
@@ -492,6 +495,18 @@ export default function TeamWallboard({ customerId, teamId }: TeamWallboardProps
   const { stats, calls, agents, summary, connected, customerName } = useTeamWebSocket(customerId, teamId);
   const teamDisplayName = summary?.displayName || teamId;
   const customerDisplayName = customerName || customerId;
+  const [enlightenUrl, setEnlightenUrl] = useState<string | null>(null);
+
+  // The Enlighten base address is not secret; read it the same way the
+  // company dashboard does so per-call viewer links can be built.
+  useEffect(() => {
+    fetch(`/api/customers/${customerId}`)
+      .then((res) => res.json())
+      .then((data) => {
+        setEnlightenUrl(typeof data?.enlightenUrl === "string" && data.enlightenUrl ? data.enlightenUrl : null);
+      })
+      .catch(() => {});
+  }, [customerId]);
 
   return (
     <div className="flex flex-col h-screen bg-background overflow-hidden">
@@ -516,7 +531,7 @@ export default function TeamWallboard({ customerId, teamId }: TeamWallboardProps
             />
           </div>
           <div className="min-h-[300px]">
-            <ActiveCallsQueue calls={calls} teamId={teamId} />
+            <ActiveCallsQueue calls={calls} teamId={teamId} enlightenUrl={enlightenUrl} />
           </div>
         </div>
       </main>

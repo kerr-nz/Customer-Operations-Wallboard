@@ -55,7 +55,7 @@ export default function Dashboard({ customerId }: DashboardProps) {
           <div className="flex flex-col gap-4 min-h-0">
             <SentimentPanel stats={stats} enlightenUrl={enlightenUrl} />
             <div className="flex-1 min-h-[200px]">
-              <CallFeed calls={calls} />
+              <CallFeed calls={calls} enlightenUrl={enlightenUrl} />
             </div>
           </div>
         </div>
