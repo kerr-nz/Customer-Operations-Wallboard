@@ -22,6 +22,8 @@ export interface KpiSet {
 export interface AgentRow {
   userId: string;
   displayName: string;
+  /** Latest known email, for per-user Enlighten links; null when unknown. */
+  email: string | null;
   teamIds: string[];
   hasActivity: boolean;
   loggedIn: number;

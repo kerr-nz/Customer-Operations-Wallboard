@@ -16,6 +16,8 @@ import {
 import { EmptyState, FilterField, KpiTile, RangePicker, RetentionNote, SectionTitle, StateLegend } from "./common";
 import type { AgentRow, GroupTeam, SummaryResponse } from "./types";
 import { SENTIMENT_STYLES } from "@/components/SentimentPanel";
+import { SentimentCountLink } from "@/components/SentimentCountLink";
+import type { EnlightenTimeRange } from "@shared/enlighten";
 
 type SortKey =
   | "displayName"
@@ -54,6 +56,8 @@ export function SummaryTab(props: {
   /** Report opened for a single team: hide the team filter. */
   lockTeam?: boolean;
   onOpenAgent: (userId: string, date?: string) => void;
+  /** Enlighten base address; when null the Positive/Negative counts are not links. */
+  enlightenUrl?: string | null;
 }) {
   const { base, today, preset, custom, teamId, teams } = props;
   const [agentId, setAgentId] = useState("");
@@ -92,6 +96,13 @@ export function SummaryTab(props: {
       return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
     });
   }, [data, statusFilter, sort]);
+
+  // Enlighten links cover exactly the report's dates: "today", else a custom range.
+  const enlightenRange: EnlightenTimeRange | undefined = data
+    ? data.range.from === data.today && data.range.to === data.today
+      ? "today"
+      : { from: data.range.from, to: data.range.to }
+    : undefined;
 
   const k = data?.kpis;
   const delta = (cur: number | null | undefined, prev: number | null | undefined) =>
@@ -244,9 +255,27 @@ export function SummaryTab(props: {
                             </td>
                             <td className="px-3 py-2.5 text-right"><FlagNum n={a.rapidToggles} /></td>
                             <td className="px-3 py-2.5 text-right tabular-nums">{a.missedOffers}</td>
-                            <SentimentCell n={a.positive} className={SENTIMENT_STYLES.positive.color} />
+                            <td className="px-3 py-2.5 text-right">
+                              <SentimentCountLink
+                                sentiment="positive"
+                                count={a.positive}
+                                email={a.email}
+                                enlightenUrl={props.enlightenUrl}
+                                timeRange={enlightenRange}
+                                testId={`agent-positive-${a.userId}`}
+                              />
+                            </td>
                             <SentimentCell n={a.neutral} className={SENTIMENT_STYLES.neutral.color} />
-                            <SentimentCell n={a.negative} className={SENTIMENT_STYLES.negative.color} />
+                            <td className="px-3 py-2.5 text-right">
+                              <SentimentCountLink
+                                sentiment="negative"
+                                count={a.negative}
+                                email={a.email}
+                                enlightenUrl={props.enlightenUrl}
+                                timeRange={enlightenRange}
+                                testId={`agent-negative-${a.userId}`}
+                              />
+                            </td>
                           </>
                         ) : (
                           <td colSpan={11} className="px-3 py-2.5 text-xs text-muted-foreground italic">No activity recorded</td>

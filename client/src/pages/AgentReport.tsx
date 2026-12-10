@@ -4,6 +4,7 @@ import { AppTopBar } from "@/components/AppTopBar";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Lock } from "lucide-react";
 import { addDays, presetRange, type Preset } from "@/lib/agentReport";
+import { useEnlightenUrl } from "@/hooks/useEnlightenUrl";
 import { SummaryTab } from "@/components/agentReport/SummaryTab";
 import { AgentDayTab } from "@/components/agentReport/AgentDayTab";
 import { ReasonsTab } from "@/components/agentReport/ReasonsTab";
@@ -17,6 +18,7 @@ export type AgentReportScope = { kind: "group"; groupSlug: string } | { kind: "t
 export default function AgentReport({ customerId, scope }: { customerId: string; scope: AgentReportScope }) {
   const customerQuery = useQuery<{ name?: string }>({ queryKey: [`/api/customers/${customerId}`], staleTime: 60_000 });
   const companyName = customerQuery.data?.name || "";
+  const enlightenUrl = useEnlightenUrl(customerId);
 
   // Optional deep link: ?tab=day&agent=<userId>&date=YYYY-MM-DD
   const initial = useMemo(() => new URLSearchParams(window.location.search), []);
@@ -139,6 +141,7 @@ export default function AgentReport({ customerId, scope }: { customerId: string;
             teams={group.teams}
             lockTeam={isTeam}
             onOpenAgent={openAgentDay}
+            enlightenUrl={enlightenUrl}
           />
         )}
         {tab === "day" && (

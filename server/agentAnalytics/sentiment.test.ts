@@ -76,8 +76,10 @@ test("a group board counts a user in two of its teams once", async () => {
   const teamB = ["gina"];
   const users = uniqueBoardUsers([teamA, teamB]);
   assert.deepEqual(users.sort(), ["gina", "hank"]);
-  const total = await boardSentimentForDay(pool, CUST, [...teamA, ...teamB], DAY, TZ);
+  const { total, byUser } = await boardSentimentForDay(pool, CUST, [...teamA, ...teamB], DAY, TZ);
   assert.deepEqual(total, { positive: 1, neutral: 0, negative: 1 });
+  assert.deepEqual(byUser.get("gina"), { positive: 1, neutral: 0, negative: 0 });
+  assert.deepEqual(byUser.get("hank"), { positive: 0, neutral: 0, negative: 1 });
 });
 
 test("the business day follows the customer's time zone", async () => {
@@ -85,9 +87,9 @@ test("the business day follows the customer's time zone", async () => {
   await insertCallSentiment(pool, CUST, "d-first", "ivy", "Neutral", START); // midnight
   await insertCallSentiment(pool, CUST, "d-last", "ivy", "Negative", END - 1);
   await insertCallSentiment(pool, CUST, "d-after", "ivy", "Positive", END);
-  assert.deepEqual(await boardSentimentForDay(pool, CUST, ["ivy"], DAY, TZ), { positive: 0, neutral: 1, negative: 1 });
-  assert.deepEqual(await boardSentimentForDay(pool, CUST, ["ivy"], addDays(DAY, -1), TZ), { positive: 1, neutral: 0, negative: 0 });
+  assert.deepEqual((await boardSentimentForDay(pool, CUST, ["ivy"], DAY, TZ)).total, { positive: 0, neutral: 1, negative: 1 });
+  assert.deepEqual((await boardSentimentForDay(pool, CUST, ["ivy"], addDays(DAY, -1), TZ)).total, { positive: 1, neutral: 0, negative: 0 });
   // In UTC the same calls fall on different days.
-  const utc = await boardSentimentForDay(pool, CUST, ["ivy"], DAY, "UTC");
+  const utc = (await boardSentimentForDay(pool, CUST, ["ivy"], DAY, "UTC")).total;
   assert.notDeepEqual(utc, { positive: 0, neutral: 1, negative: 1 });
 });

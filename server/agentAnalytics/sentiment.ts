@@ -89,14 +89,14 @@ export function uniqueBoardUsers(memberLists: Iterable<Iterable<string>>): strin
   return Array.from(set);
 }
 
-// Total sentiment for the given users on one business day (customer timezone).
+// Total and per-user sentiment for the given users on one business day (customer timezone).
 export async function boardSentimentForDay(
   pool: pg.Pool,
   customerId: string,
   userIds: string[],
   date: string,
   tz: string,
-): Promise<SentimentCounts> {
+): Promise<{ total: SentimentCounts; byUser: Map<string, SentimentCounts> }> {
   const total = emptySentimentCounts();
   const unique = uniqueBoardUsers([userIds]);
   const byUser = await sentimentByUser(pool, customerId, unique, zonedDayStart(date, tz), zonedDayStart(addDays(date, 1), tz));
@@ -105,7 +105,7 @@ export async function boardSentimentForDay(
     total.neutral += c.neutral;
     total.negative += c.negative;
   }
-  return total;
+  return { total, byUser };
 }
 
 // Users with any sentiment in [fromMs, toMs) (for the nightly summary job).

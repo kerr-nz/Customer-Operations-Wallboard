@@ -20,6 +20,7 @@ import {
   getLogDisplayNames,
   getRapidToggleSecondsCached,
   getRoster,
+  getRosterEmails,
   getSummaries,
   setRapidToggleSeconds,
   updateCatalogueEntry,
@@ -186,10 +187,11 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
       const prevUserIds = new Set<string>();
       for (const day of Array.from(prevRoster.values())) for (const u of Array.from(day.keys())) prevUserIds.add(u);
 
-      const [sums, prevSums, names] = await Promise.all([
+      const [sums, prevSums, names, emails] = await Promise.all([
         getSummaries(customerId, tz, userIds, dates),
         getSummaries(customerId, tz, Array.from(prevUserIds).filter((u) => !agentFilter || u === agentFilter), prevDates),
         getLogDisplayNames(customerId, userIds),
+        getRosterEmails(customerId, userIds),
       ]);
 
       // Only count days the agent was on the roster for these teams.
@@ -240,6 +242,7 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
         return {
           userId: uid,
           displayName: names.get(uid) || meta.displayName,
+          email: emails.get(uid) || null,
           teamIds: Array.from(meta.teamIds),
           hasActivity: !!a,
           loggedIn: p.loggedIn,
@@ -472,8 +475,8 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
       Array.from(roster.get(today)?.keys() || []),
       ...teamIds.map((t) => getLiveTeamMemberIds(customerId, t)),
     ]);
-    const counts = await boardSentimentForDay(pool, customerId, users, today, tz);
-    return { date: today, users: users.length, ...counts };
+    const { total, byUser } = await boardSentimentForDay(pool, customerId, users, today, tz);
+    return { date: today, users: users.length, ...total, byUser: Object.fromEntries(byUser) };
   }
 
   app.get("/api/customers/:customerId/teams/:teamId/sentiment", canViewCustomer, async (req: any, res) => {

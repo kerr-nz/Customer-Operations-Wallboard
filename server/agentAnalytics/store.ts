@@ -45,8 +45,8 @@ let uptimeId: number | null = null;
 
 // customer|user -> latest statusAt (ms) we have recorded
 const lastKnown = new Map<string, number>();
-// customer|team|date -> member ids already written to the roster
-const rosterWritten = new Map<string, Set<string>>();
+// customer|team|date -> user -> email written today (re-written when the email changes)
+const rosterWritten = new Map<string, Map<string, string | null>>();
 // customer -> (status:code -> source override)
 const sourceOverrides = new Map<string, Map<string, ReasonSource>>();
 // customer -> timezone (kept fresh by the webhook path)
@@ -242,17 +242,19 @@ export async function recordTeamAvailability(customerId: string, tz: string, eve
   let written = rosterWritten.get(rKey);
   if (!written) {
     for (const k of Array.from(rosterWritten.keys())) if (k.startsWith(`${customerId}|${team.id}|`)) rosterWritten.delete(k);
-    rosterWritten.set(rKey, (written = new Set()));
+    rosterWritten.set(rKey, (written = new Map()));
   }
   for (const m of members) {
-    if (written.has(m.id)) continue;
+    const email = typeof m.email === "string" && m.email.trim() ? m.email.trim() : null;
+    if (written.has(m.id) && (written.get(m.id) === email || !email)) continue;
     const name = m.displayName || `${m.firstName || ""} ${m.lastName || ""}`.trim() || null;
     await pool.query(
-      `INSERT INTO agent_team_roster (customer_id, date, team_id, user_id, display_name) VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (customer_id, date, team_id, user_id) DO UPDATE SET display_name = EXCLUDED.display_name`,
-      [customerId, date, team.id, m.id, name],
+      `INSERT INTO agent_team_roster (customer_id, date, team_id, user_id, display_name, email) VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (customer_id, date, team_id, user_id) DO UPDATE SET display_name = EXCLUDED.display_name,
+         email = COALESCE(EXCLUDED.email, agent_team_roster.email)`,
+      [customerId, date, team.id, m.id, name, email],
     );
-    written.add(m.id);
+    written.set(m.id, email);
   }
 
   // 2. Snapshot: if a member's status started after the newest change we hold
@@ -609,6 +611,20 @@ export async function updateCatalogueEntry(
 }
 
 // --- Roster ------------------------------------------------------------------
+
+// Latest known email per user, from the most recent roster day that has one.
+export async function getRosterEmails(customerId: string, userIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!userIds.length) return out;
+  const r = await pool.query(
+    `SELECT DISTINCT ON (user_id) user_id, email FROM agent_team_roster
+     WHERE customer_id = $1 AND user_id = ANY($2) AND email IS NOT NULL AND email <> ''
+     ORDER BY user_id, date DESC`,
+    [customerId, userIds],
+  );
+  for (const x of r.rows) out.set(x.user_id, x.email);
+  return out;
+}
 
 export interface RosterEntry {
   userId: string;

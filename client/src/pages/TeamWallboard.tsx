@@ -12,7 +12,9 @@ import type { CallData, TeamAgent, TeamSummary, TeamStats } from "@shared/schema
 import { EMPTY_TEAM_STATS } from "@/lib/teamStats";
 import { formatSeconds, formatTime } from "@/lib/format";
 import { KPIStrip } from "@/components/KPIStrip";
-import { SentimentStrip, useBoardSentiment } from "@/components/SentimentStrip";
+import { SentimentStrip, useBoardSentiment, type SentimentTotals } from "@/components/SentimentStrip";
+import { SentimentCountLink } from "@/components/SentimentCountLink";
+import { useEnlightenUrl } from "@/hooks/useEnlightenUrl";
 import {
   Phone,
   PhoneIncoming,
@@ -185,7 +187,14 @@ function formatDuration(timestamp: number): string {
   return `${hrs}h ${mins}m`;
 }
 
-function AgentRoster({ agents, calls, reportHref }: { agents: TeamAgent[]; calls: CallData[]; reportHref?: string }) {
+function AgentRoster({ agents, calls, reportHref, sentimentByUser, enlightenUrl }: {
+  agents: TeamAgent[];
+  calls: CallData[];
+  reportHref?: string;
+  /** Today's sentiment per user, for the per-agent Enlighten links. */
+  sentimentByUser?: Record<string, SentimentTotals>;
+  enlightenUrl: string | null;
+}) {
   const [, setTick] = useState(0);
   useEffect(() => { const i = setInterval(() => setTick(t => t + 1), 5000); return () => clearInterval(i); }, []);
 
@@ -257,7 +266,7 @@ function AgentRoster({ agents, calls, reportHref }: { agents: TeamAgent[]; calls
         ) : (
           <div className="flex flex-col gap-1">
             {sortedAgents.map(agent => (
-              <AgentRow key={agent.id} agent={agent} calls={calls} />
+              <AgentRow key={agent.id} agent={agent} calls={calls} sentiment={sentimentByUser?.[agent.id]} enlightenUrl={enlightenUrl} />
             ))}
           </div>
         )}
@@ -266,7 +275,13 @@ function AgentRoster({ agents, calls, reportHref }: { agents: TeamAgent[]; calls
   );
 }
 
-function AgentRow({ agent, calls }: { agent: TeamAgent; calls: CallData[] }) {
+function AgentRow({ agent, calls, sentiment, enlightenUrl }: {
+  agent: TeamAgent;
+  calls: CallData[];
+  sentiment?: SentimentTotals;
+  enlightenUrl: string | null;
+}) {
+  const hasSentiment = !!sentiment && sentiment.positive + sentiment.neutral + sentiment.negative > 0;
   const { label, colorClass, dotColor, isActive } = getAgentStatusInfo(agent);
 
   const isBusyOrRinging = agent.availability.status === "busy" || agent.availability.status === "ringing";
@@ -316,6 +331,31 @@ function AgentRow({ agent, calls }: { agent: TeamAgent; calls: CallData[] }) {
           )
         )}
       </div>
+
+      {hasSentiment && (
+        <div
+          className="flex items-center gap-2 text-xs shrink-0"
+          title="Today's positive and negative calls"
+          data-testid={`agent-sentiment-${agent.id}`}
+        >
+          <SentimentCountLink
+            sentiment="positive"
+            count={sentiment!.positive}
+            email={agent.email}
+            enlightenUrl={enlightenUrl}
+            showIcon
+            testId={`agent-sentiment-positive-${agent.id}`}
+          />
+          <SentimentCountLink
+            sentiment="negative"
+            count={sentiment!.negative}
+            email={agent.email}
+            enlightenUrl={enlightenUrl}
+            showIcon
+            testId={`agent-sentiment-negative-${agent.id}`}
+          />
+        </div>
+      )}
 
       <div className="flex flex-col items-end gap-0.5 min-w-0 max-w-[55%] text-right">
         <span
@@ -506,18 +546,8 @@ export default function TeamWallboard({ customerId, teamId }: TeamWallboardProps
   );
   const teamDisplayName = summary?.displayName || teamId;
   const customerDisplayName = customerName || customerId;
-  const [enlightenUrl, setEnlightenUrl] = useState<string | null>(null);
-
-  // The Enlighten base address is not secret; read it the same way the
-  // company dashboard does so per-call viewer links can be built.
-  useEffect(() => {
-    fetch(`/api/customers/${customerId}`)
-      .then((res) => res.json())
-      .then((data) => {
-        setEnlightenUrl(typeof data?.enlightenUrl === "string" && data.enlightenUrl ? data.enlightenUrl : null);
-      })
-      .catch(() => {});
-  }, [customerId]);
+  // Enlighten base address for the per-call, per-agent and strip links.
+  const enlightenUrl = useEnlightenUrl(customerId);
 
   return (
     <div className="flex flex-col h-screen bg-background overflow-hidden">
@@ -531,7 +561,7 @@ export default function TeamWallboard({ customerId, teamId }: TeamWallboardProps
 
       <main className="flex-1 overflow-auto p-4 flex flex-col gap-4">
         <KPIStrip stats={stats} variant="team" />
-        <SentimentStrip totals={sentiment} />
+        <SentimentStrip totals={sentiment} enlightenUrl={enlightenUrl} />
         <AvailabilitySummaryBar summary={summary} />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0">
@@ -540,6 +570,8 @@ export default function TeamWallboard({ customerId, teamId }: TeamWallboardProps
               agents={agents}
               calls={calls}
               reportHref={`/${customerId}/team/${encodeURIComponent(teamId)}/agents`}
+              sentimentByUser={sentiment?.byUser}
+              enlightenUrl={enlightenUrl}
             />
           </div>
           <div className="min-h-[300px]">

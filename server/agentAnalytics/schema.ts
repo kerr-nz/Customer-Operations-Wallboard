@@ -58,6 +58,8 @@ export const AGENT_ANALYTICS_SCHEMA: string[] = [
     display_name varchar,
     PRIMARY KEY (customer_id, date, team_id, user_id)
   )`,
+  // Member email (from team availability events) for per-user Enlighten links.
+  `ALTER TABLE agent_team_roster ADD COLUMN IF NOT EXISTS email varchar`,
   `CREATE INDEX IF NOT EXISTS idx_agent_team_roster_team ON agent_team_roster (customer_id, team_id, date)`,
   `CREATE TABLE IF NOT EXISTS agent_missed_offers (
     customer_id varchar NOT NULL,

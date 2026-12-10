@@ -21,15 +21,50 @@ export function normalizeEnlightenBaseUrl(value: string): string | null {
   return trimmed.replace(/\/+$/, "");
 }
 
-/** Builds the Enlighten explore link for today's calls with the given sentiment. */
-export function buildEnlightenExploreUrl(baseUrl: string, sentiment: EnlightenSentiment): string | null {
+/** "today", or an exact inclusive date range (YYYY-MM-DD) sent as Enlighten's custom range. */
+export type EnlightenTimeRange = "today" | { from: string; to: string };
+
+export interface EnlightenExploreOptions {
+  /** Limit to one user's calls. */
+  userEmail?: string | null;
+  /** Defaults to "today". */
+  timeRange?: EnlightenTimeRange;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Enlighten's time_range value: "today" or "custom:YYYY-MM-DD:YYYY-MM-DD". Null for invalid dates. */
+export function enlightenTimeRangeParam(range: EnlightenTimeRange): string | null {
+  if (range === "today") return "today";
+  if (!DATE_RE.test(range.from) || !DATE_RE.test(range.to) || range.from > range.to) return null;
+  return `custom:${range.from}:${range.to}`;
+}
+
+/**
+ * Builds the Enlighten explore link for calls with the given sentiment,
+ * optionally for a single user and a time range (default: today). Returns
+ * null when the base address, time range, or a supplied email is unusable.
+ */
+export function buildEnlightenExploreUrl(
+  baseUrl: string,
+  sentiment: EnlightenSentiment,
+  options: EnlightenExploreOptions = {},
+): string | null {
   const base = normalizeEnlightenBaseUrl(baseUrl);
   if (!base) return null;
+  const timeRange = enlightenTimeRangeParam(options.timeRange ?? "today");
+  if (!timeRange) return null;
+  let email: string | null = null;
+  if (options.userEmail !== undefined) {
+    email = (options.userEmail || "").trim();
+    if (!email) return null;
+  }
   const url = new URL(base);
   url.pathname = `${url.pathname.replace(/\/+$/, "")}/explore`;
   url.search = "";
   url.hash = "";
-  url.searchParams.set("time_range", "today");
+  if (email) url.searchParams.set("user_email", email);
+  url.searchParams.set("time_range", timeRange);
   url.searchParams.set("sentiment", sentiment);
   return url.toString();
 }

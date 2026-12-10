@@ -26,3 +26,7 @@ Per-user sentiment (team/group strip + report columns):
 - A call's sentiment is credited to its handler: live call agentId, else the agent's busy status row carrying that callId, else the saved ticker row's agentId. Unanswered (missed) calls are never credited. One row per call, so retries count once.
 - Board strip counts the users on the board's teams today (roster + live team state), deduped; intentionally includes calls they took via other teams. Board totals use the wallboard view gate, not the login-only report gate.
 - Testing tip: `pkill -f <pattern>` inside ShellExec also kills the calling shell when the pattern appears in the command; kill by `pgrep -f ... | xargs kill` in a separate call.
+
+Per-user Enlighten links:
+- User emails come only from team.availability.updated member lists (stored on the daily roster); the Spoke API is deliberately not used. Users with no known email get plain, non-clickable counts — never a company-wide fallback link.
+- Report links use Enlighten's `custom:FROM:TO` range for anything but today (not its presets) so dates match the report exactly. **Why:** user-specified; Enlighten presets may use different week starts/day boundaries.

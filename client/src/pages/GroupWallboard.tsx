@@ -1,6 +1,7 @@
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { KPIStrip } from "@/components/KPIStrip";
 import { SentimentStrip, useBoardSentiment } from "@/components/SentimentStrip";
+import { useEnlightenUrl } from "@/hooks/useEnlightenUrl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -42,6 +43,7 @@ export default function GroupWallboard({ customerId, groupSlug }: GroupWallboard
     `/api/customers/${encodeURIComponent(customerId)}/groups/${encodeURIComponent(groupSlug)}/sentiment`,
     sentimentVersion,
   );
+  const enlightenUrl = useEnlightenUrl(customerId);
   const [group, setGroup] = useState<GroupData | null>(null);
   const [initialTeamStats, setInitialTeamStats] = useState<Record<string, TeamStats>>({});
   const [loading, setLoading] = useState(true);
@@ -146,7 +148,7 @@ export default function GroupWallboard({ customerId, groupSlug }: GroupWallboard
 
       <main className="flex-1 overflow-auto p-4 flex flex-col gap-4">
         <KPIStrip stats={aggregatedStats} showRinging />
-        <SentimentStrip totals={sentiment} />
+        <SentimentStrip totals={sentiment} enlightenUrl={enlightenUrl} />
 
         <Card className="p-4 flex flex-col gap-3" data-testid="group-team-nav">
           <div className="flex items-center justify-between gap-2">
