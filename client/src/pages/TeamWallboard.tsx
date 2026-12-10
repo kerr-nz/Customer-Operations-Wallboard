@@ -12,6 +12,7 @@ import type { CallData, TeamAgent, TeamSummary, TeamStats } from "@shared/schema
 import { EMPTY_TEAM_STATS } from "@/lib/teamStats";
 import { formatSeconds, formatTime } from "@/lib/format";
 import { KPIStrip } from "@/components/KPIStrip";
+import { SentimentStrip, useBoardSentiment } from "@/components/SentimentStrip";
 import {
   Phone,
   PhoneIncoming,
@@ -51,6 +52,8 @@ function useTeamWebSocket(customerId: string, teamId: string) {
   const [connected, setConnected] = useState(false);
   const [customerName, setCustomerName] = useState<string | null>(null);
   const [teams, setTeams] = useState<TeamSummary[]>([]);
+  // Bumped whenever a user's sentiment changes, so the strip refetches.
+  const [sentimentVersion, setSentimentVersion] = useState(0);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -126,9 +129,13 @@ function useTeamWebSocket(customerId: string, teamId: string) {
             if (data.agents) setAgents(data.agents);
             if (data.stats) setStats(data.stats);
             break;
+          case "agent.sentiment":
+            setSentimentVersion((n) => n + 1);
+            break;
           case "reset":
             setStats(EMPTY_TEAM_STATS);
             setCalls([]);
+            setSentimentVersion((n) => n + 1);
             break;
         }
       } catch (err) {
@@ -145,7 +152,7 @@ function useTeamWebSocket(customerId: string, teamId: string) {
     };
   }, [connect]);
 
-  return { stats, calls, agents, summary, connected, customerName, teams };
+  return { stats, calls, agents, summary, connected, customerName, teams, sentimentVersion };
 }
 
 function getAgentStatusInfo(agent: TeamAgent): { label: string; colorClass: string; dotColor: string; isActive: boolean } {
@@ -492,7 +499,11 @@ function AvailabilitySummaryBar({ summary }: { summary: TeamSummary | null }) {
 }
 
 export default function TeamWallboard({ customerId, teamId }: TeamWallboardProps) {
-  const { stats, calls, agents, summary, connected, customerName } = useTeamWebSocket(customerId, teamId);
+  const { stats, calls, agents, summary, connected, customerName, sentimentVersion } = useTeamWebSocket(customerId, teamId);
+  const sentiment = useBoardSentiment(
+    `/api/customers/${encodeURIComponent(customerId)}/teams/${encodeURIComponent(teamId)}/sentiment`,
+    sentimentVersion,
+  );
   const teamDisplayName = summary?.displayName || teamId;
   const customerDisplayName = customerName || customerId;
   const [enlightenUrl, setEnlightenUrl] = useState<string | null>(null);
@@ -520,6 +531,7 @@ export default function TeamWallboard({ customerId, teamId }: TeamWallboardProps
 
       <main className="flex-1 overflow-auto p-4 flex flex-col gap-4">
         <KPIStrip stats={stats} variant="team" />
+        <SentimentStrip totals={sentiment} />
         <AvailabilitySummaryBar summary={summary} />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 flex-1 min-h-0">

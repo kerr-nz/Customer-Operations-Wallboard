@@ -47,6 +47,22 @@ export interface DaySummary {
   rapidToggles: number;
   changes: number;
   missedOffers: number;
+  // Caller sentiment on calls this agent handled that day.
+  positive: number;
+  neutral: number;
+  negative: number;
+}
+
+export type CallSentiment = "Positive" | "Neutral" | "Negative";
+
+export interface SentimentCounts {
+  positive: number;
+  neutral: number;
+  negative: number;
+}
+
+export function emptySentimentCounts(): SentimentCounts {
+  return { positive: 0, neutral: 0, negative: 0 };
 }
 
 export interface TimelineSegment {

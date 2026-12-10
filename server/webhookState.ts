@@ -508,6 +508,10 @@ export async function loadFromDb(customerId: string, timezone?: string) {
     const tenant = getTenant(customerId);
     tenant.timezone = timezone;
 
+    // The saved stats only exist to survive a restart during the day; drop
+    // anything from an earlier business day.
+    await pool.query("DELETE FROM wallboard_stats WHERE customer_id = $1 AND date < $2", [customerId, today]);
+
     const statsResult = await pool.query(
       "SELECT * FROM wallboard_stats WHERE customer_id = $1 AND date = $2",
       [customerId, today]
@@ -583,6 +587,13 @@ export async function loadAllActiveCustomers() {
     }
 
     const result = await pool.query("SELECT id, timezone, last_reset_date FROM customers WHERE active = true");
+    // Customers that aren't loaded (e.g. inactive) never get a midnight reset;
+    // clear their saved live stats from earlier days too. Two days back is
+    // safely before "today" in every time zone.
+    await pool.query("DELETE FROM wallboard_stats WHERE date < CURRENT_DATE - 1");
+    await pool.query("DELETE FROM team_daily_stats WHERE date < CURRENT_DATE - 1");
+    await pool.query("DELETE FROM team_recent_calls WHERE date < to_char(CURRENT_DATE - 1, 'YYYY-MM-DD')");
+
     for (const row of result.rows) {
       const tz = row.timezone || "UTC";
       const localToday = todayDate(tz);
@@ -650,6 +661,8 @@ export async function loadTeamStatsFromDb(customerId: string, timezone?: string)
   try {
     const today = todayDate(timezone);
     const tenant = getTenant(customerId);
+    // Restart-recovery only: earlier business days are never shown.
+    await pool.query("DELETE FROM team_daily_stats WHERE customer_id = $1 AND date < $2", [customerId, today]);
     const result = await pool.query(
       "SELECT * FROM team_daily_stats WHERE customer_id = $1 AND date = $2",
       [customerId, today]
@@ -768,8 +781,10 @@ export async function resetTenant(customerId: string, timezone?: string) {
   tenant.teams.clear();
   try {
     const today = todayDate(timezone);
-    await pool.query("DELETE FROM wallboard_stats WHERE customer_id = $1 AND date = $2", [customerId, today]);
-    await pool.query("DELETE FROM team_daily_stats WHERE customer_id = $1 AND date = $2", [customerId, today]);
+    // The saved live stats exist only so a restart mid-day keeps today's
+    // numbers. At midnight they are wiped, including every earlier day.
+    await pool.query("DELETE FROM wallboard_stats WHERE customer_id = $1 AND date <= $2", [customerId, today]);
+    await pool.query("DELETE FROM team_daily_stats WHERE customer_id = $1 AND date <= $2", [customerId, today]);
     // Wipe the persisted recent-call history for ALL of this customer's teams
     // — the ticker starts the new day empty, same as the in-memory reset.
     await pool.query("DELETE FROM team_recent_calls WHERE customer_id = $1", [customerId]);

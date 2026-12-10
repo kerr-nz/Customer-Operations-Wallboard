@@ -21,3 +21,8 @@ Build-time lessons:
 - Sample data: posting user/team availability webhooks with past statusAt to /webhook/:customerId works; roster rows for past days must be inserted directly (team events only write today's roster).
 - Ringing is a System-set status (phone offering a call), not an Agent choice.
 - Rapid toggle rule (user-approved): Available/ringing → one or more agent-set Busy/Offline rows → Available within the window, timed from leaving Available; any system-set step disqualifies. Past days in the log window are recomputed when the rule changes.
+
+Per-user sentiment (team/group strip + report columns):
+- A call's sentiment is credited to its handler: live call agentId, else the agent's busy status row carrying that callId, else the saved ticker row's agentId. Unanswered (missed) calls are never credited. One row per call, so retries count once.
+- Board strip counts the users on the board's teams today (roster + live team state), deduped; intentionally includes calls they took via other teams. Board totals use the wallboard view gate, not the login-only report gate.
+- Testing tip: `pkill -f <pattern>` inside ShellExec also kills the calling shell when the pattern appears in the command; kill by `pgrep -f ... | xargs kill` in a separate call.

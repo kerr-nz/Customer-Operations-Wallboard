@@ -15,6 +15,7 @@ import {
 } from "@/lib/agentReport";
 import { EmptyState, FilterField, KpiTile, RangePicker, RetentionNote, SectionTitle, StateLegend } from "./common";
 import type { AgentRow, GroupTeam, SummaryResponse } from "./types";
+import { SENTIMENT_STYLES } from "@/components/SentimentPanel";
 
 type SortKey =
   | "displayName"
@@ -25,7 +26,10 @@ type SortKey =
   | "offline"
   | "topBusy"
   | "rapidToggles"
-  | "missedOffers";
+  | "missedOffers"
+  | "positive"
+  | "neutral"
+  | "negative";
 
 const STATUS_FILTERS = [
   { value: "all", label: "All statuses" },
@@ -204,6 +208,9 @@ export function SummaryTab(props: {
                       {header("topBusy", "Top busy reason", "left")}
                       {header("rapidToggles", "Rapid toggles")}
                       {header("missedOffers", "Missed offers")}
+                      {header("positive", "Positive")}
+                      {header("neutral", "Neutral")}
+                      {header("negative", "Negative")}
                       <th className="w-6" />
                     </tr>
                   </thead>
@@ -237,9 +244,12 @@ export function SummaryTab(props: {
                             </td>
                             <td className="px-3 py-2.5 text-right"><FlagNum n={a.rapidToggles} /></td>
                             <td className="px-3 py-2.5 text-right tabular-nums">{a.missedOffers}</td>
+                            <SentimentCell n={a.positive} className={SENTIMENT_STYLES.positive.color} />
+                            <SentimentCell n={a.neutral} className={SENTIMENT_STYLES.neutral.color} />
+                            <SentimentCell n={a.negative} className={SENTIMENT_STYLES.negative.color} />
                           </>
                         ) : (
-                          <td colSpan={8} className="px-3 py-2.5 text-xs text-muted-foreground italic">No activity recorded</td>
+                          <td colSpan={11} className="px-3 py-2.5 text-xs text-muted-foreground italic">No activity recorded</td>
                         )}
                         <td className="pr-3"><ChevronRight className="w-4 h-4 text-muted-foreground" /></td>
                       </tr>
@@ -268,6 +278,12 @@ function PctCell({ pct, color }: { pct: number | null; color: string }) {
         <span className="tabular-nums w-11 text-right">{fmtPct(pct)}</span>
       </div>
     </td>
+  );
+}
+
+function SentimentCell({ n, className }: { n: number; className: string }) {
+  return (
+    <td className={`px-3 py-2.5 text-right tabular-nums ${n ? `font-medium ${className}` : "text-muted-foreground"}`}>{n}</td>
   );
 }
 

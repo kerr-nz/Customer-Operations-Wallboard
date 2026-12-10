@@ -60,6 +60,7 @@ import {
   recordUserAvailability,
   recordTeamAvailability,
   recordMissedOffers,
+  recordCallSentiment,
   runSummaryJobs,
   purgeOldData,
 } from "./agentAnalytics/store";
@@ -93,6 +94,34 @@ function broadcast(customerId: string, event: Record<string, unknown>) {
         client.send(msg);
       }
     });
+  }
+}
+
+// Tell every viewer of a customer (company, group, and team wallboards) that a
+// user's sentiment counts changed, so team/group strips refetch their totals.
+function broadcastAgentSentiment(customerId: string, userId: string) {
+  const event = { type: "agent.sentiment", userId };
+  broadcast(customerId, event);
+  const prefix = teamWsKey(customerId, "");
+  for (const key of Array.from(teamWsClients.keys())) {
+    if (key.startsWith(prefix)) broadcastToTeam(customerId, key.slice(prefix.length), event);
+  }
+}
+
+// Credit a call's sentiment to the user who handled it (agent analytics).
+// Never throws: a recording failure must not affect the live wallboard.
+async function recordUserSentiment(customerId: string, tz: string, callId: string, sentiment: "Positive" | "Neutral" | "Negative") {
+  try {
+    const call = getCall(customerId, callId);
+    // Nobody handled an unanswered call; it only counts toward the company total.
+    if (call?.status === "missed") return;
+    const userId = await recordCallSentiment(customerId, tz, callId, sentiment, {
+      userId: call?.agentId || null,
+      callAtMs: call?.timestamp || null,
+    });
+    if (userId) broadcastAgentSentiment(customerId, userId);
+  } catch (err) {
+    console.error(`[agent-analytics] Failed to record sentiment for call ${callId} (${customerId}):`, err);
   }
 }
 
@@ -726,6 +755,8 @@ export async function registerRoutes(
       const c = await getCustomer(customerId);
       return c ? c.timezone || "UTC" : null;
     },
+    canViewCustomer,
+    getLiveTeamMemberIds: (customerId, teamId) => (getTeamState(customerId, teamId)?.agents || []).map((a) => a.id),
   });
 
   // --- Debug endpoint: active-calls drift smoking-gun stats ---
@@ -795,6 +826,13 @@ export async function registerRoutes(
         case "call.not_answered":
           await recordMissedOffers(customerId, tz, event);
           break;
+        case "content_analysis.completed": {
+          const ca = event?.data?.contentAnalysis;
+          const callId = ca?.request?.source?.id;
+          const sentiment = normalizeSentiment(extractContentSentiment(ca));
+          if (callId && sentiment) await recordUserSentiment(customerId, tz, callId, sentiment);
+          break;
+        }
       }
     } catch (err) {
       console.error(`[agent-analytics] Failed to record ${eventType} for ${customerId}:`, err);
@@ -989,6 +1027,7 @@ export async function registerRoutes(
             statsSentiment(customerId, callId, sentiment!);
             broadcast(customerId, { type: "sentiment.update", callId, sentiment, stats: getStats(customerId) });
             persistStats(customerId, tz);
+            recordUserSentiment(customerId, tz, callId, sentiment!);
           }
         }, 1000 + Math.random() * 2000);
       }
@@ -2560,32 +2599,25 @@ async function handleCallNotAnswered(customerId: string, event: any, tz: string)
   }
 }
 
+// Raw sentiment value from a content_analysis.completed payload, if any.
+function extractContentSentiment(ca: any): string | null {
+  if (!ca?.artifacts?.length) return null;
+  for (const artifact of ca.artifacts) {
+    const data = artifact?.data || {};
+    if (data.sentiment) return data.sentiment;
+    if (artifact.schema === "sentiment" && data.value) return data.value;
+    if (data.customerSentiment) return data.customerSentiment;
+  }
+  return null;
+}
+
 function handleContentAnalysis(customerId: string, event: any, tz?: string) {
   const ca = event.data?.contentAnalysis;
   if (!ca) return;
   const callId = ca.request?.source?.id;
   if (!callId) return;
 
-  let sentiment: string | null = null;
-  if (ca.artifacts && ca.artifacts.length > 0) {
-    for (const artifact of ca.artifacts) {
-      const data = artifact.data || {};
-      if (data.sentiment) {
-        sentiment = data.sentiment;
-        break;
-      }
-      if (artifact.schema === "sentiment" && data.value) {
-        sentiment = data.value;
-        break;
-      }
-      if (data.customerSentiment) {
-        sentiment = data.customerSentiment;
-        break;
-      }
-    }
-  }
-
-  const normalized = normalizeSentiment(sentiment);
+  const normalized = normalizeSentiment(extractContentSentiment(ca));
   if (!normalized) return;
 
   // Count even when the call has aged out of the live ticker —

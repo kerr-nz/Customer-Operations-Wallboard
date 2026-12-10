@@ -36,6 +36,9 @@ export interface AgentRow {
   topBusyReason: { code: string; label: string; seconds: number } | null;
   rapidToggles: number;
   missedOffers: number;
+  positive: number;
+  neutral: number;
+  negative: number;
   changes: number;
 }
 

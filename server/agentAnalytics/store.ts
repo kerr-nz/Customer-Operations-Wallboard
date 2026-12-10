@@ -17,9 +17,11 @@ import {
   type RawStatus,
   type ReasonCatalogueEntry,
   type ReasonSource,
+  type CallSentiment,
 } from "@shared/agentAnalytics";
 import { parseStatusReason } from "@shared/availability";
 import { AGENT_ANALYTICS_SCHEMA } from "./schema";
+import { findCallHandler, insertCallSentiment, sentimentByUser, sentimentUsersBetween } from "./sentiment";
 import {
   addDays,
   computeDay,
@@ -295,6 +297,32 @@ export async function recordMissedOffers(customerId: string, tz: string, event: 
   }
 }
 
+// Credit a call's sentiment to the user who handled it. `hint` comes from the
+// live call record; when the call is no longer in memory the handler is looked
+// up from history. Returns the user when this is the first time the call is
+// recorded, or null (unknown user, or already counted).
+export async function recordCallSentiment(
+  customerId: string,
+  tz: string,
+  callId: string,
+  sentiment: CallSentiment,
+  hint?: { userId?: string | null; callAtMs?: number | null },
+): Promise<string | null> {
+  customerTz.set(customerId, tz);
+  let userId = hint?.userId || null;
+  let callAtMs = hint?.callAtMs || null;
+  if (!userId) {
+    const found = await findCallHandler(pool, customerId, callId);
+    if (!found) return null;
+    userId = found.userId;
+    callAtMs = callAtMs || found.callAtMs;
+  }
+  const at = callAtMs || Date.now();
+  if (!(await insertCallSentiment(pool, customerId, callId, userId, sentiment, at))) return null;
+  markDirtyIfPast(customerId, userId, at);
+  return userId;
+}
+
 // --- Reading ---------------------------------------------------------------
 
 export async function getGaps(from: number, to: number): Promise<Gap[]> {
@@ -335,7 +363,7 @@ export async function computeDayLive(customerId: string, tz: string, userIds: st
   const now = Date.now();
   if (dayStart > now) return out;
 
-  const [inDay, prior, missed, gaps] = await Promise.all([
+  const [inDay, prior, missed, gaps, sentiment] = await Promise.all([
     pool.query(
       `SELECT * FROM agent_status_log WHERE customer_id = $1 AND user_id = ANY($2) AND status_at >= $3 AND status_at < $4 ORDER BY status_at, received_at`,
       [customerId, userIds, new Date(dayStart), new Date(dayEnd)],
@@ -355,6 +383,7 @@ export async function computeDayLive(customerId: string, tz: string, userIds: st
       [customerId, userIds, new Date(dayStart), new Date(dayEnd)],
     ),
     getGaps(dayStart, dayEnd),
+    sentimentByUser(pool, customerId, userIds, dayStart, dayEnd),
   ]);
 
   const byUser = new Map<string, { name: string | null; rows: StatusRow[] }>();
@@ -371,6 +400,8 @@ export async function computeDayLive(customerId: string, tz: string, userIds: st
     u.rows.push(rowToStatus(x));
     if (x.display_name) u.name = x.display_name;
   }
+  // Users with sentiment but no status rows still get a day (all "No data").
+  for (const u of Array.from(sentiment.keys())) if (!byUser.has(u)) byUser.set(u, { name: null, rows: [] });
   const missedBy = new Map<string, number>(missed.rows.map((x: any) => [x.user_id, x.n]));
   const sourceOf = sourceResolver(customerId);
 
@@ -389,6 +420,7 @@ export async function computeDayLive(customerId: string, tz: string, userIds: st
         sourceOf,
         rapidToggleSeconds,
         missedOffers: missedBy.get(userId) || 0,
+        sentiment: sentiment.get(userId),
       }),
     );
   }
@@ -397,15 +429,16 @@ export async function computeDayLive(customerId: string, tz: string, userIds: st
 
 async function saveSummary(customerId: string, s: DaySummary) {
   await pool.query(
-    `INSERT INTO agent_daily_summary (customer_id, user_id, date, display_name, available_s, on_call_s, busy_s, offline_s, no_data_s, reasons, rapid_toggles, changes, missed_offers, computed_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, now())
+    `INSERT INTO agent_daily_summary (customer_id, user_id, date, display_name, available_s, on_call_s, busy_s, offline_s, no_data_s, reasons, rapid_toggles, changes, missed_offers, positive, neutral, negative, computed_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16, now())
      ON CONFLICT (customer_id, user_id, date) DO UPDATE SET
        display_name = EXCLUDED.display_name, available_s = EXCLUDED.available_s, on_call_s = EXCLUDED.on_call_s,
        busy_s = EXCLUDED.busy_s, offline_s = EXCLUDED.offline_s, no_data_s = EXCLUDED.no_data_s,
        reasons = EXCLUDED.reasons, rapid_toggles = EXCLUDED.rapid_toggles, changes = EXCLUDED.changes,
-       missed_offers = EXCLUDED.missed_offers, computed_at = now()`,
+       missed_offers = EXCLUDED.missed_offers, positive = EXCLUDED.positive, neutral = EXCLUDED.neutral,
+       negative = EXCLUDED.negative, computed_at = now()`,
     [customerId, s.userId, s.date, s.displayName, s.available, s.onCall, s.busy, s.offline, s.noData,
-      JSON.stringify(s.reasons), s.rapidToggles, s.changes, s.missedOffers],
+      JSON.stringify(s.reasons), s.rapidToggles, s.changes, s.missedOffers, s.positive, s.neutral, s.negative],
   );
 }
 
@@ -423,6 +456,9 @@ function rowToSummary(x: any): DaySummary {
     rapidToggles: x.rapid_toggles,
     changes: x.changes,
     missedOffers: x.missed_offers,
+    positive: x.positive ?? 0,
+    neutral: x.neutral ?? 0,
+    negative: x.negative ?? 0,
   };
 }
 
@@ -450,7 +486,7 @@ export async function getSummaries(customerId: string, tz: string, userIds: stri
 }
 
 function hasActivity(s: DaySummary) {
-  return s.available + s.onCall + s.busy + s.offline > 0 || s.changes > 0;
+  return s.available + s.onCall + s.busy + s.offline > 0 || s.changes > 0 || s.positive + s.neutral + s.negative > 0;
 }
 
 // --- Background jobs -------------------------------------------------------
@@ -486,7 +522,10 @@ async function runSummaryJobsInner(customers: { id: string; timezone: string }[]
         "SELECT DISTINCT user_id FROM agent_status_log WHERE customer_id = $1 AND status_at < $2 AND status_at >= $3",
         [c.id, new Date(dayEnd), new Date(dayEnd - LOG_KEEP_DAYS * 86400000)],
       );
-      const ids = users.rows.map((x: any) => x.user_id);
+      const ids = Array.from(new Set<string>([
+        ...users.rows.map((x: any) => x.user_id as string),
+        ...(await sentimentUsersBetween(pool, c.id, zonedDayStart(d, tz), dayEnd)),
+      ]));
       // The log still covers this day, so it fully replaces what was stored.
       await pool.query("DELETE FROM agent_daily_summary WHERE customer_id = $1 AND date = $2", [c.id, d]);
       if (ids.length) {
@@ -502,6 +541,7 @@ async function runSummaryJobsInner(customers: { id: string; timezone: string }[]
 export async function purgeOldData() {
   await pool.query(`DELETE FROM agent_status_log WHERE status_at < now() - interval '${LOG_KEEP_DAYS} days'`);
   await pool.query(`DELETE FROM agent_missed_offers WHERE offered_at < now() - interval '${LOG_KEEP_DAYS} days'`);
+  await pool.query(`DELETE FROM agent_call_sentiment WHERE call_at < now() - interval '${LOG_KEEP_DAYS} days'`);
   await pool.query(`DELETE FROM agent_recorder_uptime WHERE last_seen < now() - interval '${LOG_KEEP_DAYS} days'`);
   const cutoff = addDays(new Date().toISOString().slice(0, 10), -SUMMARY_RETENTION_DAYS);
   await pool.query("DELETE FROM agent_daily_summary WHERE date < $1", [cutoff]);

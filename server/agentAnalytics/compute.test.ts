@@ -198,3 +198,17 @@ test("rapid toggles that start before midnight count on the day the agent return
   ]);
   assert.equal(slow.summary.rapidToggles, 0);
 });
+
+test("sentiment counts are carried into the day summary (zero when none)", () => {
+  const base = {
+    userId: "u1", displayName: "Sarah", date: day, dayStart: start, dayEnd: end, now: end + H,
+    gaps: [], rapidToggleSeconds: 60, missedOffers: 0, sourceOf: (_s: string, c: string | null) => defaultReasonSource(c),
+  };
+  const withS = computeDay({ ...base, rows: [], sentiment: { positive: 3, neutral: 1, negative: 2 } });
+  assert.equal(withS.summary.positive, 3);
+  assert.equal(withS.summary.neutral, 1);
+  assert.equal(withS.summary.negative, 2);
+  assert.equal(withS.summary.noData, 24 * 3600); // no status rows: whole day is no data
+  const none = computeDay({ ...base, rows: [row(start + 8 * H, "available")] });
+  assert.deepEqual([none.summary.positive, none.summary.neutral, none.summary.negative], [0, 0, 0]);
+});

@@ -210,6 +210,12 @@ export interface WSCallUpdatedEvent {
   call: CallData;
 }
 
+// A user's per-user sentiment counts changed (team/group strips refetch).
+export interface WSAgentSentimentEvent {
+  type: "agent.sentiment";
+  userId: string;
+}
+
 export type WSEvent =
   | WSInitEvent
   | WSCallStartedEvent
@@ -220,7 +226,8 @@ export type WSEvent =
   | WSResetEvent
   | WSStatsUpdateEvent
   | WSTeamAvailabilityEvent
-  | WSCallUpdatedEvent;
+  | WSCallUpdatedEvent
+  | WSAgentSentimentEvent;
 
 export interface AgentAvailability {
   status: "available" | "busy" | "offline" | "ringing";

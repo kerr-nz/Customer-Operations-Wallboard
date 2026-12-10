@@ -12,10 +12,7 @@ interface SentimentPanelProps {
 export function SentimentPanel({ stats, enlightenUrl }: SentimentPanelProps) {
   const positiveLink = enlightenUrl ? buildEnlightenExploreUrl(enlightenUrl, "positive") : null;
   const negativeLink = enlightenUrl ? buildEnlightenExploreUrl(enlightenUrl, "negative") : null;
-  const total = stats.positive + stats.neutral + stats.negative;
-  const positivePct = total > 0 ? Math.round((stats.positive / total) * 100) : 0;
-  const neutralPct = total > 0 ? Math.round((stats.neutral / total) * 100) : 0;
-  const negativePct = total > 0 ? Math.round((stats.negative / total) * 100) : 0;
+  const { total, positive: positivePct, neutral: neutralPct, negative: negativePct } = sentimentPercentages(stats);
 
   return (
     <Card className="p-4 flex flex-col gap-4" data-testid="sentiment-panel">
@@ -25,29 +22,16 @@ export function SentimentPanel({ stats, enlightenUrl }: SentimentPanelProps) {
 
       <div className="flex flex-col gap-3">
         <SentimentRow
-          label="Positive"
+          {...SENTIMENT_STYLES.positive}
           count={stats.positive}
           percentage={positivePct}
-          icon={<SmilePlus className="w-4 h-4" />}
-          color="text-emerald-500 dark:text-emerald-400"
-          barColor="bg-emerald-500"
           link={positiveLink ? { href: positiveLink, label: "Review", testId: "link-enlighten-positive" } : undefined}
         />
+        <SentimentRow {...SENTIMENT_STYLES.neutral} count={stats.neutral} percentage={neutralPct} />
         <SentimentRow
-          label="Neutral"
-          count={stats.neutral}
-          percentage={neutralPct}
-          icon={<Meh className="w-4 h-4" />}
-          color="text-sky-500 dark:text-sky-400"
-          barColor="bg-sky-500"
-        />
-        <SentimentRow
-          label="Negative"
+          {...SENTIMENT_STYLES.negative}
           count={stats.negative}
           percentage={negativePct}
-          icon={<Frown className="w-4 h-4" />}
-          color="text-rose-500 dark:text-rose-400"
-          barColor="bg-rose-500"
           link={negativeLink ? { href: negativeLink, label: "Triage", testId: "link-enlighten-negative" } : undefined}
         />
       </div>
@@ -61,6 +45,34 @@ export function SentimentPanel({ stats, enlightenUrl }: SentimentPanelProps) {
   );
 }
 
+/** Label, icon and colours for each sentiment, shared by every sentiment view. */
+export const SENTIMENT_STYLES = {
+  positive: {
+    label: "Positive",
+    icon: <SmilePlus className="w-4 h-4" />,
+    color: "text-emerald-500 dark:text-emerald-400",
+    barColor: "bg-emerald-500",
+  },
+  neutral: {
+    label: "Neutral",
+    icon: <Meh className="w-4 h-4" />,
+    color: "text-sky-500 dark:text-sky-400",
+    barColor: "bg-sky-500",
+  },
+  negative: {
+    label: "Negative",
+    icon: <Frown className="w-4 h-4" />,
+    color: "text-rose-500 dark:text-rose-400",
+    barColor: "bg-rose-500",
+  },
+} as const;
+
+export function sentimentPercentages(c: { positive: number; neutral: number; negative: number }) {
+  const total = c.positive + c.neutral + c.negative;
+  const pct = (n: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
+  return { total, positive: pct(c.positive), neutral: pct(c.neutral), negative: pct(c.negative) };
+}
+
 interface SentimentRowProps {
   label: string;
   count: number;
@@ -69,9 +81,10 @@ interface SentimentRowProps {
   color: string;
   barColor: string;
   link?: { href: string; label: string; testId: string };
+  testId?: string;
 }
 
-function SentimentRow({
+export function SentimentRow({
   label,
   count,
   percentage,
@@ -79,9 +92,10 @@ function SentimentRow({
   color,
   barColor,
   link,
+  testId,
 }: SentimentRowProps) {
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5" data-testid={testId}>
       <div className="flex items-center justify-between gap-2">
         <div className={`flex items-center gap-2 ${color}`}>
           {icon}
@@ -103,7 +117,7 @@ function SentimentRow({
               <ExternalLink className="w-3 h-3" />
             </a>
           )}
-          <span className="text-sm font-semibold tabular-nums">{count}</span>
+          <span className="text-sm font-semibold tabular-nums" data-testid={testId ? `${testId}-count` : undefined}>{count}</span>
           <span className="text-xs text-muted-foreground tabular-nums w-8 text-right">
             {percentage}%
           </span>

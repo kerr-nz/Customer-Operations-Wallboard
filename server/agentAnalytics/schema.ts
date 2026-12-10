@@ -33,9 +33,16 @@ export const AGENT_ANALYTICS_SCHEMA: string[] = [
     rapid_toggles integer NOT NULL DEFAULT 0,
     changes integer NOT NULL DEFAULT 0,
     missed_offers integer NOT NULL DEFAULT 0,
+    positive integer NOT NULL DEFAULT 0,
+    neutral integer NOT NULL DEFAULT 0,
+    negative integer NOT NULL DEFAULT 0,
     computed_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (customer_id, user_id, date)
   )`,
+  // Sentiment counts were added later; upgrade older databases in place.
+  `ALTER TABLE agent_daily_summary ADD COLUMN IF NOT EXISTS positive integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE agent_daily_summary ADD COLUMN IF NOT EXISTS neutral integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE agent_daily_summary ADD COLUMN IF NOT EXISTS negative integer NOT NULL DEFAULT 0`,
   `CREATE INDEX IF NOT EXISTS idx_agent_daily_summary_date ON agent_daily_summary (customer_id, date)`,
   `CREATE TABLE IF NOT EXISTS agent_summary_runs (
     customer_id varchar NOT NULL,
@@ -60,6 +67,19 @@ export const AGENT_ANALYTICS_SCHEMA: string[] = [
     PRIMARY KEY (customer_id, call_id, user_id)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_agent_missed_offers_at ON agent_missed_offers (customer_id, offered_at)`,
+  // One row per analysed call, credited to the user who handled it. The key
+  // makes a repeated sentiment event for the same call count once.
+  `CREATE TABLE IF NOT EXISTS agent_call_sentiment (
+    customer_id varchar NOT NULL,
+    call_id varchar NOT NULL,
+    user_id varchar NOT NULL,
+    sentiment varchar(10) NOT NULL,
+    call_at timestamptz NOT NULL,
+    received_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (customer_id, call_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_agent_call_sentiment_user_at ON agent_call_sentiment (customer_id, user_id, call_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_agent_call_sentiment_at ON agent_call_sentiment (call_at)`,
   `CREATE TABLE IF NOT EXISTS agent_status_reasons (
     customer_id varchar NOT NULL,
     status varchar(10) NOT NULL,

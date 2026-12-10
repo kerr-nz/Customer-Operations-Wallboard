@@ -1,5 +1,6 @@
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { KPIStrip } from "@/components/KPIStrip";
+import { SentimentStrip, useBoardSentiment } from "@/components/SentimentStrip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -31,7 +32,16 @@ interface GroupWallboardProps {
 }
 
 export default function GroupWallboard({ customerId, groupSlug }: GroupWallboardProps) {
-  const { connected, customerName, teams, teamStatsMap } = useWebSocket(customerId);
+  const { connected, customerName, teams, teamStatsMap, lastEvent } = useWebSocket(customerId);
+  // Refetch the sentiment strip whenever a user's sentiment changes.
+  const [sentimentVersion, setSentimentVersion] = useState(0);
+  useEffect(() => {
+    if (lastEvent?.type === "agent.sentiment" || lastEvent?.type === "reset") setSentimentVersion((n) => n + 1);
+  }, [lastEvent]);
+  const sentiment = useBoardSentiment(
+    `/api/customers/${encodeURIComponent(customerId)}/groups/${encodeURIComponent(groupSlug)}/sentiment`,
+    sentimentVersion,
+  );
   const [group, setGroup] = useState<GroupData | null>(null);
   const [initialTeamStats, setInitialTeamStats] = useState<Record<string, TeamStats>>({});
   const [loading, setLoading] = useState(true);
@@ -136,6 +146,7 @@ export default function GroupWallboard({ customerId, groupSlug }: GroupWallboard
 
       <main className="flex-1 overflow-auto p-4 flex flex-col gap-4">
         <KPIStrip stats={aggregatedStats} showRinging />
+        <SentimentStrip totals={sentiment} />
 
         <Card className="p-4 flex flex-col gap-3" data-testid="group-team-nav">
           <div className="flex items-center justify-between gap-2">

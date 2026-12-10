@@ -11,6 +11,7 @@ import {
   type ReasonSource,
   type ReasonTotals,
   type ReportState,
+  type SentimentCounts,
   type TimelineSegment,
 } from "@shared/agentAnalytics";
 
@@ -42,6 +43,7 @@ export interface DayInput {
   sourceOf: (status: string, code: string | null) => ReasonSource;
   rapidToggleSeconds: number;
   missedOffers: number;
+  sentiment?: SentimentCounts;
 }
 
 export interface DayResult {
@@ -211,6 +213,9 @@ export function computeDay(input: DayInput): DayResult {
       rapidToggles,
       changes,
       missedOffers: input.missedOffers,
+      positive: input.sentiment?.positive ?? 0,
+      neutral: input.sentiment?.neutral ?? 0,
+      negative: input.sentiment?.negative ?? 0,
     },
   };
 }

@@ -1,6 +1,8 @@
-// HTTP API for the agent performance reports. Every endpoint requires a
-// logged-in user (the IP allowlist never grants access to these reports);
-// changing reason settings requires an admin.
+// HTTP API for the agent performance reports. Every report endpoint requires
+// a logged-in user (the IP allowlist never grants access to these reports);
+// changing reason settings requires an admin. The board sentiment totals are
+// the exception: they feed the team/group wallboards, so they use the same
+// view gate as the wallboards themselves.
 
 import type { Express, RequestHandler } from "express";
 import type pg from "pg";
@@ -22,6 +24,7 @@ import {
   setRapidToggleSeconds,
   updateCatalogueEntry,
 } from "./store";
+import { boardSentimentForDay, uniqueBoardUsers } from "./sentiment";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -31,6 +34,10 @@ interface Deps {
   isAuthenticated: RequestHandler;
   isAuthorizedAdmin: RequestHandler;
   getCustomerTimezone: (customerId: string) => Promise<string | null>;
+  // Wallboard view gate (logged in, or IP allowlisted for the customer).
+  canViewCustomer: RequestHandler;
+  // Members of a team according to the live team availability state.
+  getLiveTeamMemberIds: (customerId: string, teamId: string) => string[];
 }
 
 // The set of teams a report covers: a sub-wallboard (group) of teams, or a
@@ -66,7 +73,7 @@ function pctOfLoggedIn(t: Totals) {
 }
 
 export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
-  const { pool, requireAuthorized, isAuthenticated, isAuthorizedAdmin, getCustomerTimezone } = deps;
+  const { pool, requireAuthorized, isAuthenticated, isAuthorizedAdmin, getCustomerTimezone, canViewCustomer, getLiveTeamMemberIds } = deps;
 
   async function loadGroup(customerId: string, slug: string): Promise<ScopeInfo | null> {
     const g = await pool.query("SELECT id, name, slug FROM customer_team_groups WHERE customer_id = $1 AND slug = $2", [customerId, slug]);
@@ -198,13 +205,16 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
       const byDay = new Map<string, Totals>(dates.map((d) => [d, emptyTotals()]));
       for (const s of cur) addTotals(byDay.get(s.date)!, s);
 
-      const perAgent = new Map<string, { totals: Totals; rapid: number; missed: number; changes: number; reasons: Map<string, number>; days: number }>();
+      const perAgent = new Map<string, { totals: Totals; rapid: number; missed: number; changes: number; reasons: Map<string, number>; days: number; positive: number; neutral: number; negative: number }>();
       for (const s of cur) {
         let a = perAgent.get(s.userId);
-        if (!a) perAgent.set(s.userId, (a = { totals: emptyTotals(), rapid: 0, missed: 0, changes: 0, reasons: new Map(), days: 0 }));
+        if (!a) perAgent.set(s.userId, (a = { totals: emptyTotals(), rapid: 0, missed: 0, changes: 0, reasons: new Map(), days: 0, positive: 0, neutral: 0, negative: 0 }));
         addTotals(a.totals, s);
         a.rapid += s.rapidToggles;
         a.missed += s.missedOffers;
+        a.positive += s.positive || 0;
+        a.neutral += s.neutral || 0;
+        a.negative += s.negative || 0;
         a.changes += s.changes;
         a.days += 1;
         for (const [k, v] of Object.entries(s.reasons)) {
@@ -244,6 +254,9 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
           topBusyReason: top,
           rapidToggles: a?.rapid || 0,
           missedOffers: a?.missed || 0,
+          positive: a?.positive || 0,
+          neutral: a?.neutral || 0,
+          negative: a?.negative || 0,
           changes: a?.changes || 0,
         };
       });
@@ -448,6 +461,42 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
     app.get(`${base}/agent/:userId/day`, requireAuthorized, dayHandler);
     app.get(`${base}/reasons`, requireAuthorized, reasonsHandler);
   }
+
+  // --- Board sentiment (team / group wallboards) --------------------------------
+  // Today's sentiment for the users who are members of the board's teams today
+  // (recorded roster plus the live team state), each user counted once.
+  async function boardSentiment(customerId: string, tz: string, teamIds: string[]) {
+    const today = localDate(Date.now(), tz);
+    const roster = await getRoster(customerId, teamIds, [today]);
+    const users = uniqueBoardUsers([
+      Array.from(roster.get(today)?.keys() || []),
+      ...teamIds.map((t) => getLiveTeamMemberIds(customerId, t)),
+    ]);
+    const counts = await boardSentimentForDay(pool, customerId, users, today, tz);
+    return { date: today, users: users.length, ...counts };
+  }
+
+  app.get("/api/customers/:customerId/teams/:teamId/sentiment", canViewCustomer, async (req: any, res) => {
+    try {
+      const tz = await getCustomerTimezone(req.params.customerId);
+      if (!tz) return res.status(404).json({ error: "Customer not found" });
+      res.json(await boardSentiment(req.params.customerId, tz, [String(req.params.teamId)]));
+    } catch (err) {
+      console.error("[agent-report] team sentiment failed:", err);
+      res.status(500).json({ error: "Failed to load sentiment" });
+    }
+  });
+
+  app.get("/api/customers/:customerId/groups/:slug/sentiment", canViewCustomer, async (req: any, res) => {
+    try {
+      const ctx = await context(req, res);
+      if (!ctx) return;
+      res.json(await boardSentiment(ctx.customerId, ctx.tz, ctx.group.teams.map((t) => t.teamId)));
+    } catch (err) {
+      console.error("[agent-report] group sentiment failed:", err);
+      res.status(500).json({ error: "Failed to load sentiment" });
+    }
+  });
 
   // --- Reason catalogue: one list per company, admin only ------------------------
   app.get("/api/admin/customers/:customerId/agent-reasons", isAuthenticated, isAuthorizedAdmin, async (req: any, res) => {
