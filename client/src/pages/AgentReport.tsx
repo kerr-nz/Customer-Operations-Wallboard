@@ -26,9 +26,11 @@ export default function AgentReport({ customerId, scope }: { customerId: string;
   const [tab, setTab] = useState<Tab>(
     initialTab === "day" || initialTab === "reasons" ? initialTab : "summary",
   );
-  const [preset, setPreset] = useState<Preset>("today");
+  const [preset, setPreset] = useState<Preset>("last7");
   const [custom, setCustom] = useState<{ from: string; to: string }>({ from: "", to: "" });
   const [teamId, setTeamId] = useState("");
+  // Team Summary agent filter; kept here so a row click can set it and it survives tab switches.
+  const [summaryAgentId, setSummaryAgentId] = useState("");
   const [today, setToday] = useState<string | null>(null);
   const [dayAgent, setDayAgent] = useState<string | null>(initial.get("agent"));
   const [dayDate, setDayDate] = useState<string | null>(
@@ -140,6 +142,8 @@ export default function AgentReport({ customerId, scope }: { customerId: string;
             onTeam={setTeamId}
             teams={group.teams}
             lockTeam={isTeam}
+            agentId={summaryAgentId}
+            onAgent={setSummaryAgentId}
             onOpenAgent={openAgentDay}
             enlightenUrl={enlightenUrl}
           />

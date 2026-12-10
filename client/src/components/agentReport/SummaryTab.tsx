@@ -55,12 +55,14 @@ export function SummaryTab(props: {
   teams: GroupTeam[];
   /** Report opened for a single team: hide the team filter. */
   lockTeam?: boolean;
+  /** Agent filter ("" = all agents). */
+  agentId: string;
+  onAgent: (userId: string) => void;
   onOpenAgent: (userId: string, date?: string) => void;
   /** Enlighten base address; when null the Positive/Negative counts are not links. */
   enlightenUrl?: string | null;
 }) {
-  const { base, today, preset, custom, teamId, teams } = props;
-  const [agentId, setAgentId] = useState("");
+  const { base, today, preset, custom, teamId, teams, agentId } = props;
   const [statusFilter, setStatusFilter] = useState("all");
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "displayName", dir: 1 });
 
@@ -137,7 +139,7 @@ export function SummaryTab(props: {
         </FilterField>
         )}
         <FilterField label="Agent">
-          <Select value={agentId || "all"} onValueChange={(v) => setAgentId(v === "all" ? "" : v)}>
+          <Select value={agentId || "all"} onValueChange={(v) => props.onAgent(v === "all" ? "" : v)}>
             <SelectTrigger className="h-8 w-[180px] text-xs" data-testid="select-agent"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All agents</SelectItem>
@@ -197,7 +199,7 @@ export function SummaryTab(props: {
 
           <Card className="p-0 overflow-hidden">
             <div className="px-4 pt-4">
-              <SectionTitle right={<span className="text-xs text-muted-foreground">Click an agent to see their day · each agent counted once, even in several teams</span>}>
+              <SectionTitle right={<span className="text-xs text-muted-foreground" data-testid="text-agent-table-hint">{agentId ? "Click the agent to see their day" : "Click an agent to show only them"} · each agent counted once, even in several teams</span>}>
                 Time in status by agent
               </SectionTitle>
             </div>
@@ -230,7 +232,7 @@ export function SummaryTab(props: {
                       <tr
                         key={a.userId}
                         className="border-b last:border-0 hover-elevate cursor-pointer"
-                        onClick={() => props.onOpenAgent(a.userId, data.range.to)}
+                        onClick={() => (agentId ? props.onOpenAgent(a.userId, data.range.to) : props.onAgent(a.userId))}
                         data-testid={`row-agent-${a.userId}`}
                       >
                         <td className="px-3 py-2.5">
