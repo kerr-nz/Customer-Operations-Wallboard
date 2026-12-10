@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildEnlightenCallUrl, buildEnlightenExploreUrl, enlightenTimeRangeParam, normalizeEnlightenBaseUrl } from "./enlighten";
+import { buildEnlightenCallUrl, enlightenCallHref, buildEnlightenExploreUrl, enlightenTimeRangeParam, normalizeEnlightenBaseUrl } from "./enlighten";
 
 test("builds today's sentiment explore links from the base address", () => {
   assert.equal(
@@ -68,4 +68,22 @@ test("uses Enlighten's custom range for exact report dates", () => {
   assert.equal(enlightenTimeRangeParam({ from: "2026-12-09", to: "2026-12-01" }), null);
   assert.equal(enlightenTimeRangeParam({ from: "12/01/2026", to: "2026-12-01" }), null);
   assert.equal(buildEnlightenExploreUrl("https://artifact.youspoke.app", "positive", { timeRange: { from: "x", to: "y" } }), null);
+});
+
+test("enlightenCallHref only links finished calls that have a sentiment", () => {
+  const base = "https://artifact.youspoke.app";
+  const done = { id: "abc", status: "ended" as const, duration: 42, sentiment: "Positive" as const };
+  assert.equal(enlightenCallHref(base, done), "https://artifact.youspoke.app/viewer?interaction_id=abc");
+  assert.ok(enlightenCallHref(base, { ...done, sentiment: "Neutral" }));
+  assert.ok(enlightenCallHref(base, { ...done, sentiment: "Negative" }));
+  // No sentiment → no link.
+  assert.equal(enlightenCallHref(base, { ...done, sentiment: null }), null);
+  assert.equal(enlightenCallHref(base, { ...done, status: "missed", sentiment: null }), null);
+  // Live calls never link, even with a sentiment.
+  assert.equal(enlightenCallHref(base, { ...done, status: "active", duration: null }), null);
+  assert.equal(enlightenCallHref(base, { ...done, status: "answered", duration: null }), null);
+  // Cleared setting or missing ID → no link.
+  assert.equal(enlightenCallHref(null, done), null);
+  assert.equal(enlightenCallHref("", done), null);
+  assert.equal(enlightenCallHref(base, { ...done, id: "" }), null);
 });

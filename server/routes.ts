@@ -125,6 +125,19 @@ async function recordUserSentiment(customerId: string, tz: string, callId: strin
   }
 }
 
+// Tell the team wallboards of every team that handled a call (its current
+// team plus any it rolled over from) that the call now has a sentiment, so
+// their call lists can show it (and its Enlighten link) without a refresh.
+function broadcastCallSentimentToTeams(customerId: string, callId: string, sentiment: CallData["sentiment"]) {
+  const call = getCall(customerId, callId);
+  if (!call || !sentiment) return;
+  const teamIds = new Set<string>();
+  if (call.teamId) teamIds.add(call.teamId);
+  for (const via of call.viaTeams || []) teamIds.add(via.teamId);
+  const event = { type: "sentiment.update", callId, sentiment };
+  teamIds.forEach((teamId) => broadcastToTeam(customerId, teamId, event));
+}
+
 function broadcastToTeam(customerId: string, teamId: string, event: Record<string, unknown>) {
   const key = teamWsKey(customerId, teamId);
   const clients = teamWsClients.get(key);
@@ -1026,6 +1039,7 @@ export async function registerRoutes(
             existing.sentiment = sentiment;
             statsSentiment(customerId, callId, sentiment!);
             broadcast(customerId, { type: "sentiment.update", callId, sentiment, stats: getStats(customerId) });
+            broadcastCallSentimentToTeams(customerId, callId, sentiment);
             persistStats(customerId, tz);
             recordUserSentiment(customerId, tz, callId, sentiment!);
           }
@@ -2624,12 +2638,16 @@ function handleContentAnalysis(customerId: string, event: any, tz?: string) {
   // statsSentiment guards against per-call double counting.
   const counted = statsSentiment(customerId, callId, normalized);
   const existing = getCall(customerId, callId);
+  const newlyTagged = !!existing && !existing.sentiment;
   if (existing && !existing.sentiment) {
     existing.sentiment = normalized;
   }
   if (counted) {
     persistStats(customerId, tz);
     broadcast(customerId, { type: "sentiment.update", callId, sentiment: normalized, stats: getStats(customerId) });
+  }
+  if (counted || newlyTagged) {
+    broadcastCallSentimentToTeams(customerId, callId, existing?.sentiment ?? normalized);
   }
 }
 

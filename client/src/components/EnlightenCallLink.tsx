@@ -1,12 +1,9 @@
 import { ExternalLink } from "lucide-react";
 import type { CallData } from "@shared/schema";
-import { buildEnlightenCallUrl } from "@shared/enlighten";
+import { enlightenCallHref, isCallLive } from "@shared/enlighten";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-/** True while a call is still ringing or being talked on. */
-export function isCallLive(call: CallData): boolean {
-  return call.status === "active" || (call.status === "answered" && call.duration == null);
-}
+export { isCallLive };
 
 interface EnlightenCallLinkProps {
   call: CallData;
@@ -16,12 +13,11 @@ interface EnlightenCallLinkProps {
 
 /**
  * Small icon button that opens a finished call in Enlighten's call viewer in a
- * new tab. Renders nothing for live/ringing calls, calls without an ID, or when
- * the Enlighten setting is cleared.
+ * new tab. Renders nothing for live/ringing calls, calls without an ID or
+ * without a sentiment, or when the Enlighten setting is cleared.
  */
 export function EnlightenCallLink({ call, enlightenUrl }: EnlightenCallLinkProps) {
-  if (!enlightenUrl || !call.id || isCallLive(call)) return null;
-  const href = buildEnlightenCallUrl(enlightenUrl, call.id);
+  const href = enlightenCallHref(enlightenUrl, call);
   if (!href) return null;
 
   return (

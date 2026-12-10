@@ -131,6 +131,11 @@ function useTeamWebSocket(customerId: string, teamId: string) {
             if (data.agents) setAgents(data.agents);
             if (data.stats) setStats(data.stats);
             break;
+          case "sentiment.update":
+            if (data.callId && data.sentiment) {
+              setCalls(prev => prev.map(c => c.id === data.callId ? { ...c, sentiment: data.sentiment as CallData["sentiment"] } : c));
+            }
+            break;
           case "agent.sentiment":
             setSentimentVersion((n) => n + 1);
             break;

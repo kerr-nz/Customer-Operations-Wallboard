@@ -81,3 +81,27 @@ export function buildEnlightenCallUrl(baseUrl: string, callId: string): string |
   url.searchParams.set("interaction_id", id);
   return url.toString();
 }
+
+/** Minimal call shape needed to decide whether a call links to Enlighten. */
+export interface EnlightenLinkableCall {
+  id: string;
+  status: "active" | "answered" | "ended" | "missed";
+  duration: number | null;
+  sentiment: "Positive" | "Neutral" | "Negative" | null;
+}
+
+/** True while a call is still ringing or being talked on. */
+export function isCallLive(call: Pick<EnlightenLinkableCall, "status" | "duration">): boolean {
+  return call.status === "active" || (call.status === "answered" && call.duration == null);
+}
+
+/**
+ * Per-call Enlighten viewer link, or null when the call should not link:
+ * the setting is cleared, the call has no ID, the call is still live, or the
+ * call has no sentiment (Enlighten only has calls it registered a sentiment for).
+ */
+export function enlightenCallHref(baseUrl: string | null | undefined, call: EnlightenLinkableCall): string | null {
+  if (!baseUrl || !call.id || isCallLive(call)) return null;
+  if (call.sentiment !== "Positive" && call.sentiment !== "Neutral" && call.sentiment !== "Negative") return null;
+  return buildEnlightenCallUrl(baseUrl, call.id);
+}
