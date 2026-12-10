@@ -139,6 +139,12 @@ export async function initAgentAnalytics(p: pg.Pool) {
   }, HEARTBEAT_MS).unref();
 }
 
+// Tests: point the recorder at a pool without the startup side effects
+// (uptime row, heartbeat) that initAgentAnalytics performs.
+export function useAgentAnalyticsPoolForTests(p: pg.Pool) {
+  pool = p;
+}
+
 function tzFor(customerId: string): string {
   return customerTz.get(customerId) || "UTC";
 }
