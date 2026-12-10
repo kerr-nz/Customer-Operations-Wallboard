@@ -11,3 +11,4 @@
 - [Git push auth](git-push-auth.md) — push 403s fixed by reconnecting GitHub via Git pane settings; LFS lock verify disabled (no LFS files).
 - [Click-through browser tests](browser-click-testing.md) — drive headless chromium over CDP (ws pkg) for signed-in clicks; Radix Select needs real mouse events.
 - [Dev server stale after merge](dev-server-stale-after-merge.md) — server doesn't hot-reload; after merges new /api routes return HTML until the workflow restarts.
+- [Dependency audit status](dependency-audit.md) — remaining zod advisory needs Zod 4 migration; typography postcss-selector-parser override; drizzle 0.45 bump safe.
