@@ -89,6 +89,21 @@ export function uniqueBoardUsers(memberLists: Iterable<Iterable<string>>): strin
   return Array.from(set);
 }
 
+// Per team: total negative calls by the team's members. A user on several
+// teams counts toward each, and their calls on other teams count too.
+export function negativeByTeam(
+  membersByTeam: Map<string, Iterable<string>>,
+  byUser: Map<string, SentimentCounts>,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [teamId, members] of Array.from(membersByTeam.entries())) {
+    let n = 0;
+    for (const u of Array.from(new Set(members))) n += byUser.get(u)?.negative ?? 0;
+    out[teamId] = n;
+  }
+  return out;
+}
+
 // Total and per-user sentiment for the given users on one business day (customer timezone).
 export async function boardSentimentForDay(
   pool: pg.Pool,

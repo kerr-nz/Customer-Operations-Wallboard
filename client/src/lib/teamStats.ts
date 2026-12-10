@@ -83,3 +83,124 @@ export function slaCardClass(status: SlaStatus): string {
       return "";
   }
 }
+
+// --- Team rows: capacity, priority and sort modes ---------------------------
+
+// Low capacity: available agents at or below this count...
+export const CAPACITY_LOW_MAX_AVAILABLE = 1;
+// ...or below this share of the team's members.
+export const CAPACITY_LOW_MIN_RATIO = 0.2;
+// Low capacity only applies to teams with at least this many members.
+export const CAPACITY_LOW_MIN_MEMBERS = 3;
+
+export type CapacityStatus = "ok" | "low" | "critical";
+
+export interface CapacityInput {
+  ringing: number;
+  totalAvailable: number;
+  totalMembers: number;
+  // Calls the team has had today (live + finished).
+  callsToday: number;
+}
+
+export function getCapacityStatus(t: CapacityInput): CapacityStatus {
+  if (t.totalMembers <= 0) return "ok";
+  if (t.ringing > 0 && t.ringing >= t.totalAvailable) return "critical";
+  if (
+    t.ringing === 0 &&
+    t.totalMembers >= CAPACITY_LOW_MIN_MEMBERS &&
+    t.callsToday > 0 &&
+    (t.totalAvailable <= CAPACITY_LOW_MAX_AVAILABLE || t.totalAvailable / t.totalMembers < CAPACITY_LOW_MIN_RATIO)
+  ) {
+    return "low";
+  }
+  return "ok";
+}
+
+export function capacityReason(t: CapacityInput, status: CapacityStatus): string | null {
+  if (status === "critical") {
+    if (t.totalAvailable === 0) return `Critical capacity — ${t.ringing} ringing, no agents available`;
+    return `Critical capacity — ${t.ringing} ringing, only ${t.totalAvailable} available`;
+  }
+  if (status === "low") {
+    return `Low capacity — only ${t.totalAvailable} of ${t.totalMembers} agents available`;
+  }
+  return null;
+}
+
+export interface TeamRowData extends CapacityInput {
+  teamId: string;
+  teamName: string;
+  talking: number;
+  completed: number;
+  negative: number;
+  avgWaitTime: number;
+  slaStatus: SlaStatus;
+  capacity: CapacityStatus;
+}
+
+export function buildTeamRow(input: {
+  teamId: string;
+  teamName: string;
+  summary?: { totalAvailable: number; totalMembers: number };
+  stats?: TeamStats;
+  slaAnswerSeconds: number | null;
+  negative?: number;
+}): TeamRowData {
+  const ts = input.stats;
+  const avgWaitTime = getTeamAvgWaitTime(ts);
+  const base: CapacityInput = {
+    ringing: ts?.ringing ?? 0,
+    totalAvailable: input.summary?.totalAvailable ?? 0,
+    totalMembers: input.summary?.totalMembers ?? 0,
+    callsToday: ts?.total ?? 0,
+  };
+  return {
+    ...base,
+    teamId: input.teamId,
+    teamName: input.teamName,
+    talking: ts?.talking ?? 0,
+    completed: getTeamCompleted(ts),
+    negative: input.negative ?? 0,
+    avgWaitTime,
+    slaStatus: getSlaStatus(avgWaitTime, input.slaAnswerSeconds),
+    capacity: getCapacityStatus(base),
+  };
+}
+
+// Priority tiers, most urgent first:
+// 1 SLA breach or critical capacity, 2 SLA warning or low capacity,
+// 3 has negative calls, 4 has had calls today, 5 idle or no members.
+export function getPriorityTier(t: TeamRowData): 1 | 2 | 3 | 4 | 5 {
+  if (t.slaStatus === "breach" || t.capacity === "critical") return 1;
+  if (t.slaStatus === "warning" || t.capacity === "low") return 2;
+  if (t.totalMembers <= 0) return 5;
+  if (t.negative > 0) return 3;
+  if (t.callsToday > 0) return 4;
+  return 5;
+}
+
+export type TeamSortMode = "priority" | "az" | "availability" | "sentiment";
+export const TEAM_SORT_MODES: TeamSortMode[] = ["priority", "az", "availability", "sentiment"];
+export const DEFAULT_TEAM_SORT_MODE: TeamSortMode = "priority";
+
+const byName = (a: TeamRowData, b: TeamRowData) =>
+  a.teamName.localeCompare(b.teamName) || a.teamId.localeCompare(b.teamId);
+
+// Available agents per member; teams with no members sort last.
+const availRatio = (t: TeamRowData) => (t.totalMembers > 0 ? t.totalAvailable / t.totalMembers : Infinity);
+
+export const TEAM_SORT_COMPARATORS: Record<TeamSortMode, (a: TeamRowData, b: TeamRowData) => number> = {
+  // Within a tier rows are A–Z, so a row only moves when a tier changes.
+  priority: (a, b) => getPriorityTier(a) - getPriorityTier(b) || byName(a, b),
+  az: byName,
+  availability: (a, b) =>
+    (a.totalAvailable - (a.ringing + a.talking)) - (b.totalAvailable - (b.ringing + b.talking)) ||
+    availRatio(a) - availRatio(b) ||
+    byName(a, b),
+  sentiment: (a, b) => b.negative - a.negative || byName(a, b),
+};
+
+export function sortTeamRows(rows: TeamRowData[], mode: TeamSortMode): TeamRowData[] {
+  return [...rows].sort(TEAM_SORT_COMPARATORS[mode]);
+}

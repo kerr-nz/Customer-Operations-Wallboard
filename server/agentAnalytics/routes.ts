@@ -25,7 +25,7 @@ import {
   setRapidToggleSeconds,
   updateCatalogueEntry,
 } from "./store";
-import { boardSentimentForDay, uniqueBoardUsers } from "./sentiment";
+import { boardSentimentForDay, negativeByTeam, uniqueBoardUsers } from "./sentiment";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -468,16 +468,40 @@ export function registerAgentAnalyticsRoutes(app: Express, deps: Deps) {
   // --- Board sentiment (team / group wallboards) --------------------------------
   // Today's sentiment for the users who are members of the board's teams today
   // (recorded roster plus the live team state), each user counted once.
+  // `negativeByTeam` gives, per team, today's negative calls by that team's
+  // members (roster + live), including calls they handled on other teams.
   async function boardSentiment(customerId: string, tz: string, teamIds: string[]) {
     const today = localDate(Date.now(), tz);
     const roster = await getRoster(customerId, teamIds, [today]);
-    const users = uniqueBoardUsers([
-      Array.from(roster.get(today)?.keys() || []),
-      ...teamIds.map((t) => getLiveTeamMemberIds(customerId, t)),
-    ]);
+    const day = roster.get(today);
+    const membersByTeam = new Map<string, Set<string>>();
+    for (const t of teamIds) membersByTeam.set(t, new Set(getLiveTeamMemberIds(customerId, t)));
+    for (const e of Array.from(day?.values() || [])) {
+      for (const t of e.teamIds) membersByTeam.get(t)?.add(e.userId);
+    }
+    const users = uniqueBoardUsers(membersByTeam.values());
     const { total, byUser } = await boardSentimentForDay(pool, customerId, users, today, tz);
-    return { date: today, users: users.length, ...total, byUser: Object.fromEntries(byUser) };
+    return {
+      date: today,
+      users: users.length,
+      ...total,
+      byUser: Object.fromEntries(byUser),
+      negativeByTeam: negativeByTeam(membersByTeam, byUser),
+    };
   }
+
+  app.get("/api/customers/:customerId/all-teams/sentiment", canViewCustomer, async (req: any, res) => {
+    try {
+      const customerId = String(req.params.customerId);
+      const tz = await getCustomerTimezone(customerId);
+      if (!tz) return res.status(404).json({ error: "Customer not found" });
+      const r = await pool.query("SELECT team_id FROM customer_teams WHERE customer_id = $1 AND enabled = true", [customerId]);
+      res.json(await boardSentiment(customerId, tz, r.rows.map((x: any) => String(x.team_id))));
+    } catch (err) {
+      console.error("[agent-report] all-teams sentiment failed:", err);
+      res.status(500).json({ error: "Failed to load sentiment" });
+    }
+  });
 
   app.get("/api/customers/:customerId/teams/:teamId/sentiment", canViewCustomer, async (req: any, res) => {
     try {

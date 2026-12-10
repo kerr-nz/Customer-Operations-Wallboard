@@ -12,6 +12,8 @@ export interface SentimentTotals {
 export interface BoardSentiment extends SentimentTotals {
   /** Today's counts per user on the board (users with any sentiment only). */
   byUser: Record<string, SentimentTotals>;
+  /** Per team on the board: today's negative calls by that team's members. */
+  negativeByTeam: Record<string, number>;
 }
 
 // Company-level Enlighten buttons: Enlighten limits each person to what they may see.
@@ -80,6 +82,7 @@ export function useBoardSentiment(url: string, refreshKey: unknown): BoardSentim
             neutral: data.neutral || 0,
             negative: data.negative || 0,
             byUser: data.byUser && typeof data.byUser === "object" ? data.byUser : {},
+            negativeByTeam: data.negativeByTeam && typeof data.negativeByTeam === "object" ? data.negativeByTeam : {},
           });
         })
         .catch(() => {});

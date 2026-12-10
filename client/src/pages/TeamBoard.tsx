@@ -1,19 +1,13 @@
 import { useWebSocket } from "@/hooks/useWebSocket";
 import { KPIStrip } from "@/components/KPIStrip";
-import { Badge } from "@/components/ui/badge";
 import { AppTopBar } from "@/components/AppTopBar";
-import {
-  Users, UserCheck, ArrowRight, Clock, AlertTriangle,
-  BellRing, Headphones, CheckCircle,
-} from "lucide-react";
-import {
-  Tooltip, TooltipContent, TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { TeamSortControl, TeamSummaryRow } from "@/components/TeamSummaryRow";
+import { useBoardSentiment } from "@/components/SentimentStrip";
+import { useTeamSortMode } from "@/hooks/useTeamSortMode";
 import { useState, useEffect, useMemo } from "react";
-import { Link } from "wouter";
 import type { TeamSummary } from "@shared/schema";
 import { boardKey } from "@shared/boards";
-import { aggregateTeamStats, getSlaStatus, getTeamAvgWaitTime, getTeamCompleted, formatWaitTime, slaCardClass } from "@/lib/teamStats";
+import { aggregateTeamStats, buildTeamRow, sortTeamRows } from "@/lib/teamStats";
 
 interface EnabledTeam {
   teamId: string;
@@ -26,7 +20,17 @@ interface TeamBoardProps {
 }
 
 export default function TeamBoard({ customerId }: TeamBoardProps) {
-  const { connected, customerName, teams, teamStatsMap, stats } = useWebSocket(customerId);
+  const { connected, customerName, teams, teamStatsMap, stats, lastEvent } = useWebSocket(customerId);
+  const [sortMode, setSortMode] = useTeamSortMode();
+  // Per-team negative call counts; refetched whenever a user's sentiment changes.
+  const [sentimentVersion, setSentimentVersion] = useState(0);
+  useEffect(() => {
+    if (lastEvent?.type === "agent.sentiment" || lastEvent?.type === "reset") setSentimentVersion((n) => n + 1);
+  }, [lastEvent]);
+  const sentiment = useBoardSentiment(
+    `/api/customers/${encodeURIComponent(customerId)}/all-teams/sentiment`,
+    sentimentVersion,
+  );
   const [enabledTeams, setEnabledTeams] = useState<EnabledTeam[]>([]);
   const [teamsLoading, setTeamsLoading] = useState(true);
 
@@ -49,27 +53,18 @@ export default function TeamBoard({ customerId }: TeamBoardProps) {
       wsTeamMap.set(t.id, t);
     }
 
-    return enabledTeams
-      .map((et) => {
-        const ws = wsTeamMap.get(et.teamId);
-        const ts = teamStatsMap[et.teamId];
-        const avgWait = getTeamAvgWaitTime(ts);
-
-        return {
-          teamId: et.teamId,
-          teamName: et.teamName,
-          totalAvailable: ws?.totalAvailable ?? 0,
-          totalMembers: ws?.totalMembers ?? 0,
-          ringing: ts?.ringing ?? 0,
-          talking: ts?.talking ?? 0,
-          completed: getTeamCompleted(ts),
-          avgWaitTime: avgWait,
-          slaAnswerSeconds: et.slaAnswerSeconds,
-          slaStatus: getSlaStatus(avgWait, et.slaAnswerSeconds),
-        };
-      })
-      .sort((a, b) => a.teamName.localeCompare(b.teamName));
-  }, [enabledTeams, teams, teamStatsMap]);
+    const rows = enabledTeams.map((et) =>
+      buildTeamRow({
+        teamId: et.teamId,
+        teamName: et.teamName,
+        summary: wsTeamMap.get(et.teamId),
+        stats: teamStatsMap[et.teamId],
+        slaAnswerSeconds: et.slaAnswerSeconds,
+        negative: sentiment?.negativeByTeam[et.teamId],
+      }),
+    );
+    return sortTeamRows(rows, sortMode);
+  }, [enabledTeams, teams, teamStatsMap, sentiment, sortMode]);
 
   const aggregatedStats = useMemo(
     () => aggregateTeamStats(enabledTeams.map((t) => t.teamId), teamStatsMap),
@@ -104,72 +99,13 @@ export default function TeamBoard({ customerId }: TeamBoardProps) {
       <main className="flex-1 overflow-auto p-4 flex flex-col gap-4">
         <KPIStrip stats={aggregatedStats} queueInTopRow callsInQueue={stats.callsInQueue ?? 0} />
 
+        <div className="flex items-center justify-end">
+          <TeamSortControl mode={sortMode} onChange={setSortMode} />
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2" data-testid="team-board-grid">
           {teamRows.map((team) => (
-            <Link key={team.teamId} href={`/${customerId}/team/${team.teamId}`}>
-              <div
-                className={`flex items-center justify-between gap-3 px-4 py-3 bg-card rounded-md hover-elevate active-elevate-2 cursor-pointer ${slaCardClass(team.slaStatus)}`}
-                data-testid={`team-row-${team.teamId}`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Users className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                  <span className="text-sm font-medium truncate">{team.teamName}</span>
-                </div>
-                <div className="flex items-center gap-3 flex-shrink-0">
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="flex items-center gap-1" data-testid={`team-ringing-${team.teamId}`}>
-                        <BellRing className={`w-3 h-3 ${team.ringing > 0 ? "text-sky-500" : "text-muted-foreground"}`} />
-                        <span className={`text-xs tabular-nums ${team.ringing > 0 ? "text-sky-500 font-medium" : "text-muted-foreground"}`}>{team.ringing}</span>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>Ringing — waiting to be answered</TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="flex items-center gap-1" data-testid={`team-inflight-${team.teamId}`}>
-                        <Headphones className={`w-3 h-3 ${team.talking > 0 ? "text-emerald-500" : "text-muted-foreground"}`} />
-                        <span className={`text-xs tabular-nums ${team.talking > 0 ? "text-emerald-500 font-medium" : "text-muted-foreground"}`}>{team.talking}</span>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>In flight — agents talking now</TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="flex items-center gap-1" data-testid={`team-completed-${team.teamId}`}>
-                        <CheckCircle className={`w-3 h-3 ${team.completed > 0 ? "text-chart-1" : "text-muted-foreground"}`} />
-                        <span className={`text-xs tabular-nums ${team.completed > 0 ? "font-medium" : "text-muted-foreground"}`}>{team.completed}</span>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>Completed today — finished + missed calls</TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span className="flex items-center gap-1" data-testid={`team-wait-time-${team.teamId}`}>
-                        <Clock className={`w-3 h-3 ${team.slaStatus === "breach" ? "text-red-500" : team.slaStatus === "warning" ? "text-amber-500" : "text-muted-foreground"}`} />
-                        <span className={`text-xs tabular-nums ${team.slaStatus === "breach" ? "text-red-500 font-medium" : team.slaStatus === "warning" ? "text-amber-500" : "text-muted-foreground"}`}>
-                          {formatWaitTime(team.avgWaitTime)}
-                        </span>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent>Avg wait time to answer</TooltipContent>
-                  </Tooltip>
-                  {team.slaStatus === "breach" && (
-                    <AlertTriangle className="w-3.5 h-3.5 text-red-500" data-testid={`team-sla-breach-${team.teamId}`} />
-                  )}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Badge variant="secondary" className="text-xs tabular-nums gap-1" data-testid={`team-availability-${team.teamId}`}>
-                        <UserCheck className="w-3 h-3 text-emerald-500" />
-                        {team.totalAvailable}/{team.totalMembers}
-                      </Badge>
-                    </TooltipTrigger>
-                    <TooltipContent>Team availability — available / assigned</TooltipContent>
-                  </Tooltip>
-                  <ArrowRight className="w-3.5 h-3.5 text-muted-foreground" />
-                </div>
-              </div>
-            </Link>
+            <TeamSummaryRow key={team.teamId} customerId={customerId} team={team} />
           ))}
           {teamsLoading && (
             <div className="col-span-2 py-12 text-center text-sm text-muted-foreground bg-card rounded-md">

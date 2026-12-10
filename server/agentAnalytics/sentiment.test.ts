@@ -9,6 +9,7 @@ import {
   boardSentimentForDay,
   findCallHandler,
   insertCallSentiment,
+  negativeByTeam,
   sentimentByUser,
   uniqueBoardUsers,
 } from "./sentiment";
@@ -92,4 +93,17 @@ test("the business day follows the customer's time zone", async () => {
   // In UTC the same calls fall on different days.
   const utc = (await boardSentimentForDay(pool, CUST, ["ivy"], DAY, "UTC")).total;
   assert.notDeepEqual(utc, { positive: 0, neutral: 1, negative: 1 });
+});
+
+test("team negative counts include members' negative calls on other teams", () => {
+  const byUser = new Map([
+    ["ivy", { positive: 0, neutral: 0, negative: 2 }],
+    ["jon", { positive: 3, neutral: 0, negative: 1 }],
+  ]);
+  const members = new Map<string, string[]>([
+    ["sales", ["ivy", "jon", "ivy"]],
+    ["support", ["jon"]],
+    ["empty", []],
+  ]);
+  assert.deepEqual(negativeByTeam(members, byUser), { sales: 3, support: 1, empty: 0 });
 });

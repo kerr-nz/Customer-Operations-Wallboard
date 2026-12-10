@@ -2,20 +2,18 @@ import { useWebSocket } from "@/hooks/useWebSocket";
 import { KPIStrip } from "@/components/KPIStrip";
 import { SentimentStrip, useBoardSentiment } from "@/components/SentimentStrip";
 import { useEnlightenUrl } from "@/hooks/useEnlightenUrl";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { AppTopBar } from "@/components/AppTopBar";
-import {
-  PhoneCall, Users, ArrowRight, UserCheck, ArrowLeft, Loader2,
-  Clock, AlertTriangle, BarChart3,
-} from "lucide-react";
+import { TeamSortControl, TeamSummaryRow } from "@/components/TeamSummaryRow";
+import { useTeamSortMode } from "@/hooks/useTeamSortMode";
+import { Users, ArrowLeft, Loader2, BarChart3 } from "lucide-react";
 import { useState, useEffect, useMemo } from "react";
 import { Link } from "wouter";
 import { boardKey } from "@shared/boards";
 import { pickTeamDisplayName } from "@shared/teamNames";
 import type { TeamStats, CallData } from "@shared/schema";
-import { aggregateTeamStats, getSlaStatus, getTeamAvgWaitTime, formatWaitTime, slaCardClass } from "@/lib/teamStats";
+import { aggregateTeamStats, buildTeamRow, sortTeamRows } from "@/lib/teamStats";
 
 interface GroupData {
   id: number;
@@ -44,6 +42,7 @@ export default function GroupWallboard({ customerId, groupSlug }: GroupWallboard
     sentimentVersion,
   );
   const enlightenUrl = useEnlightenUrl(customerId);
+  const [sortMode, setSortMode] = useTeamSortMode();
   const [group, setGroup] = useState<GroupData | null>(null);
   const [initialTeamStats, setInitialTeamStats] = useState<Record<string, TeamStats>>({});
   const [loading, setLoading] = useState(true);
@@ -91,24 +90,19 @@ export default function GroupWallboard({ customerId, groupSlug }: GroupWallboard
   const filteredTeams = useMemo(() => {
     if (!group) return [];
     const wsTeamMap = new Map(teams.map((t) => [t.id, t]));
-    return group.teams
-      .map((gt) => {
-        const ws = wsTeamMap.get(gt.teamId);
-        const ts = mergedTeamStats[gt.teamId];
-        const avgWait = getTeamAvgWaitTime(ts);
-        return {
-          id: gt.teamId,
-          displayName: pickTeamDisplayName(gt.teamId, ws?.displayName, gt.teamName),
-          totalMembers: ws?.totalMembers ?? 0,
-          totalAvailable: ws?.totalAvailable ?? 0,
-          activeCalls: ts?.active ?? 0,
-          avgWaitTime: avgWait,
-          slaAnswerSeconds: gt.slaAnswerSeconds,
-          slaStatus: getSlaStatus(avgWait, gt.slaAnswerSeconds),
-        };
-      })
-      .sort((a, b) => a.displayName.localeCompare(b.displayName));
-  }, [group, teams, mergedTeamStats]);
+    const rows = group.teams.map((gt) => {
+      const ws = wsTeamMap.get(gt.teamId);
+      return buildTeamRow({
+        teamId: gt.teamId,
+        teamName: pickTeamDisplayName(gt.teamId, ws?.displayName, gt.teamName),
+        summary: ws,
+        stats: mergedTeamStats[gt.teamId],
+        slaAnswerSeconds: gt.slaAnswerSeconds,
+        negative: sentiment?.negativeByTeam[gt.teamId],
+      });
+    });
+    return sortTeamRows(rows, sortMode);
+  }, [group, teams, mergedTeamStats, sentiment, sortMode]);
 
   if (loading) {
     return (
@@ -158,51 +152,24 @@ export default function GroupWallboard({ customerId, groupSlug }: GroupWallboard
                 {group.name} Teams ({filteredTeams.length})
               </h3>
             </div>
-            <Link href={`/${customerId}/group/${groupSlug}/agents`}>
-              <Button size="sm" variant="outline" className="gap-1.5" data-testid="link-agent-performance">
-                <BarChart3 className="w-3.5 h-3.5" />
-                Agent performance
-              </Button>
-            </Link>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <TeamSortControl mode={sortMode} onChange={setSortMode} />
+              <Link href={`/${customerId}/group/${groupSlug}/agents`}>
+                <Button size="sm" variant="outline" className="gap-1.5" data-testid="link-agent-performance">
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  Agent performance
+                </Button>
+              </Link>
+            </div>
           </div>
           {filteredTeams.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No team data available yet. Teams will appear here as activity comes in.
             </p>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" data-testid="group-team-grid">
               {filteredTeams.map((team) => (
-                <Link key={team.id} href={`/${customerId}/team/${team.id}`}>
-                  <div
-                    className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-md hover-elevate active-elevate-2 cursor-pointer ${slaCardClass(team.slaStatus)}`}
-                    data-testid={`link-team-${team.id}`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Users className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                      <span className="text-sm font-medium truncate">{team.displayName}</span>
-                    </div>
-                    <div className="flex items-center gap-3 flex-shrink-0">
-                      <div className="flex items-center gap-1">
-                        <PhoneCall className={`w-3 h-3 ${team.activeCalls > 0 ? "text-emerald-500" : "text-muted-foreground"}`} />
-                        <span className={`text-xs tabular-nums ${team.activeCalls > 0 ? "text-emerald-500 font-medium" : "text-muted-foreground"}`}>{team.activeCalls}</span>
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <Clock className={`w-3 h-3 ${team.slaStatus === "breach" ? "text-red-500" : team.slaStatus === "warning" ? "text-amber-500" : "text-muted-foreground"}`} />
-                        <span className={`text-xs tabular-nums ${team.slaStatus === "breach" ? "text-red-500 font-medium" : team.slaStatus === "warning" ? "text-amber-500" : "text-muted-foreground"}`}>
-                          {formatWaitTime(team.avgWaitTime)}
-                        </span>
-                      </div>
-                      {team.slaStatus === "breach" && (
-                        <AlertTriangle className="w-3.5 h-3.5 text-red-500" />
-                      )}
-                      <Badge variant="secondary" className="text-xs tabular-nums gap-1">
-                        <UserCheck className="w-3 h-3 text-emerald-500" />
-                        {team.totalAvailable}/{team.totalMembers}
-                      </Badge>
-                      <ArrowRight className="w-3.5 h-3.5 text-muted-foreground" />
-                    </div>
-                  </div>
-                </Link>
+                <TeamSummaryRow key={team.teamId} customerId={customerId} team={team} />
               ))}
             </div>
           )}
