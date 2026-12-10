@@ -1,41 +1,63 @@
 import { useMemo, useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useLocation, useSearch } from "wouter";
 import { AppTopBar } from "@/components/AppTopBar";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Lock } from "lucide-react";
 import { addDays, presetRange, type Preset } from "@/lib/agentReport";
+import { buildReportUrl, parseReportView, upgradeLegacyQuery, type ReportTab, type ReportView } from "@/lib/agentReportUrl";
 import { useEnlightenUrl } from "@/hooks/useEnlightenUrl";
 import { SummaryTab } from "@/components/agentReport/SummaryTab";
 import { AgentDayTab } from "@/components/agentReport/AgentDayTab";
 import { ReasonsTab } from "@/components/agentReport/ReasonsTab";
 import type { SummaryResponse } from "@/components/agentReport/types";
 
-type Tab = "summary" | "day" | "reasons";
+type Tab = ReportTab;
 
 /** The report covers either a sub-wallboard (group) or one team. */
 export type AgentReportScope = { kind: "group"; groupSlug: string } | { kind: "team"; teamId: string };
 
-export default function AgentReport({ customerId, scope }: { customerId: string; scope: AgentReportScope }) {
+export default function AgentReport({
+  customerId,
+  scope,
+  subpath = "",
+}: {
+  customerId: string;
+  scope: AgentReportScope;
+  /** Part of the URL after /agents, e.g. "reasons" or "agent/<userId>". */
+  subpath?: string;
+}) {
   const customerQuery = useQuery<{ name?: string }>({ queryKey: [`/api/customers/${customerId}`], staleTime: 60_000 });
   const companyName = customerQuery.data?.name || "";
   const enlightenUrl = useEnlightenUrl(customerId);
+  const [, navigate] = useLocation();
+  const search = useSearch();
 
-  // Optional deep link: ?tab=day&agent=<userId>&date=YYYY-MM-DD
-  const initial = useMemo(() => new URLSearchParams(window.location.search), []);
-  const initialTab = initial.get("tab");
-  const [tab, setTab] = useState<Tab>(
-    initialTab === "day" || initialTab === "reasons" ? initialTab : "summary",
-  );
-  const [preset, setPreset] = useState<Preset>("last7");
-  const [custom, setCustom] = useState<{ from: string; to: string }>({ from: "", to: "" });
-  const [teamId, setTeamId] = useState("");
-  // Team Summary agent filter; kept here so a row click can set it and it survives tab switches.
-  const [summaryAgentId, setSummaryAgentId] = useState("");
+  const basePath =
+    scope.kind === "team"
+      ? `/${customerId}/team/${encodeURIComponent(scope.teamId)}/agents`
+      : `/${customerId}/group/${scope.groupSlug}/agents`;
+
+  // Everything on screen comes from the URL; every click writes a new URL.
+  // Clicks push a history entry (so Back steps back); typing in date boxes
+  // and re-sorting replace the current one.
+  const view = useMemo(() => parseReportView(subpath, search), [subpath, search]);
+  const go = (patch: Partial<ReportView>, opts: { replace?: boolean } = {}) =>
+    navigate(buildReportUrl(basePath, { ...view, ...patch }), opts);
+
+  // Old ?tab=day&agent=… links: rewrite in place to the new URL shape.
+  useEffect(() => {
+    const upgraded = upgradeLegacyQuery(search);
+    if (upgraded) {
+      navigate(buildReportUrl(basePath, parseReportView(upgraded.subpath, upgraded.search)), { replace: true });
+    }
+  }, [search, basePath, navigate]);
+
+  const { tab, preset } = view;
+  const custom = { from: view.from, to: view.to };
+  const teamId = view.team;
+  const summaryAgentId = view.agent;
   const [today, setToday] = useState<string | null>(null);
-  const [dayAgent, setDayAgent] = useState<string | null>(initial.get("agent"));
-  const [dayDate, setDayDate] = useState<string | null>(
-    /^\d{4}-\d{2}-\d{2}$/.test(initial.get("date") || "") ? initial.get("date") : null,
-  );
 
   const range = today ? presetRange(preset, today, custom.from ? custom : { from: today, to: today }) : null;
   const isTeam = scope.kind === "team";
@@ -58,9 +80,30 @@ export default function AgentReport({ customerId, scope }: { customerId: string;
   const tz = listQuery.data?.timezone || "UTC";
 
   const openAgentDay = (userId: string, date?: string) => {
-    setDayAgent(userId);
-    setDayDate(date || range?.to || today);
-    setTab("day");
+    go({ tab: "day", userId, date: date || range?.to || today });
+  };
+  const switchTab = (t: Tab) => {
+    if (t === tab) return;
+    if (t === "day") {
+      // Reopen the last agent you looked at, else the filtered agent, else the first one.
+      const userId = view.userId || summaryAgentId || listQuery.data?.allAgents[0]?.userId || null;
+      go({ tab: "day", userId, date: view.date || (range ? range.to : null) });
+    } else {
+      go({ tab: t });
+    }
+  };
+  const onPreset = (p: Preset) => {
+    if (p === preset) return;
+    if (p === "custom") {
+      const r = range || { from: today!, to: today! };
+      go({ preset: "custom", from: r.from, to: r.to });
+    } else {
+      go({ preset: p, from: "", to: "" });
+    }
+  };
+  const onCustom = (r: { from: string; to: string }) => {
+    if (!r.from || !r.to) return;
+    go({ preset: "custom", from: r.from <= r.to ? r.from : r.to, to: r.from <= r.to ? r.to : r.from }, { replace: true });
   };
 
   const tabs = useMemo(
@@ -104,7 +147,7 @@ export default function AgentReport({ customerId, scope }: { customerId: string;
               <button
                 key={t.value}
                 type="button"
-                onClick={() => setTab(t.value)}
+                onClick={() => switchTab(t.value)}
                 className={`px-3 py-1.5 text-sm rounded-md transition-colors ${
                   tab === t.value ? "bg-secondary text-foreground font-medium" : "text-muted-foreground hover:text-foreground"
                 }`}
@@ -132,18 +175,19 @@ export default function AgentReport({ customerId, scope }: { customerId: string;
             today={today}
             minDate={minDate}
             preset={preset}
-            onPreset={(p) => {
-              if (p === "custom" && !custom.from && range) setCustom(range);
-              setPreset(p);
-            }}
+            onPreset={onPreset}
             custom={custom.from ? custom : { from: today, to: today }}
-            onCustom={setCustom}
+            onCustom={onCustom}
             teamId={teamId}
-            onTeam={setTeamId}
+            onTeam={(t) => go({ team: t })}
             teams={group.teams}
             lockTeam={isTeam}
             agentId={summaryAgentId}
-            onAgent={setSummaryAgentId}
+            onAgent={(a) => go({ agent: a })}
+            statusFilter={view.status || "all"}
+            onStatusFilter={(st) => go({ status: st === "all" ? "" : st })}
+            sort={view.sort}
+            onSort={(so) => go({ sort: so }, { replace: true })}
             onOpenAgent={openAgentDay}
             enlightenUrl={enlightenUrl}
           />
@@ -155,12 +199,9 @@ export default function AgentReport({ customerId, scope }: { customerId: string;
             minDate={minDate}
             agents={listQuery.data.allAgents}
             teams={group.teams}
-            userId={dayAgent || listQuery.data.allAgents[0]?.userId || null}
-            date={dayDate || today}
-            onChange={(u, d) => {
-              setDayAgent(u);
-              setDayDate(d);
-            }}
+            userId={view.userId || listQuery.data.allAgents[0]?.userId || null}
+            date={view.date && view.date <= today ? view.date : today}
+            onChange={(u, d, opts) => go({ tab: "day", userId: u, date: d }, opts)}
             timezone={tz}
           />
         )}
@@ -170,14 +211,11 @@ export default function AgentReport({ customerId, scope }: { customerId: string;
             today={today}
             minDate={minDate}
             preset={preset}
-            onPreset={(p) => {
-              if (p === "custom" && !custom.from && range) setCustom(range);
-              setPreset(p);
-            }}
+            onPreset={onPreset}
             custom={custom.from ? custom : { from: today, to: today }}
-            onCustom={setCustom}
+            onCustom={onCustom}
             teamId={teamId}
-            onTeam={setTeamId}
+            onTeam={(t) => go({ team: t })}
             teams={group.teams}
             lockTeam={isTeam}
           />

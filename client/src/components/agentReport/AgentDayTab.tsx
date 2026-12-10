@@ -29,7 +29,7 @@ export function AgentDayTab(props: {
   teams: GroupTeam[];
   userId: string | null;
   date: string;
-  onChange: (userId: string, date: string) => void;
+  onChange: (userId: string, date: string, opts?: { replace?: boolean }) => void;
   timezone: string;
 }) {
   const { base, today, userId, date } = props;
@@ -107,7 +107,7 @@ export function AgentDayTab(props: {
                 value={date}
                 min={props.minDate}
                 max={today}
-                onChange={(e) => e.target.value && props.onChange(userId, e.target.value)}
+                onChange={(e) => e.target.value && props.onChange(userId, e.target.value, { replace: true })}
                 data-testid="input-day"
               />
               <Button size="icon" variant="ghost" className="h-8 w-8" disabled={date >= today} onClick={() => props.onChange(userId, addDays(date, 1))} data-testid="button-next-day">

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -42,6 +42,17 @@ const STATUS_FILTERS = [
   { value: "rapid", label: "Has rapid toggles" },
 ];
 
+const SORT_KEYS: SortKey[] = [
+  "displayName", "loggedIn", "pctAvailable", "pctOnCall", "pctBusy", "offline",
+  "topBusy", "rapidToggles", "missedOffers", "positive", "neutral", "negative",
+];
+
+function parseSort(s: string): { key: SortKey; dir: 1 | -1 } {
+  const dir = s.startsWith("-") ? -1 : 1;
+  const key = s.replace(/^-/, "") as SortKey;
+  return SORT_KEYS.includes(key) ? { key, dir } : { key: "displayName", dir: 1 };
+}
+
 export function SummaryTab(props: {
   base: string;
   today: string;
@@ -59,12 +70,17 @@ export function SummaryTab(props: {
   agentId: string;
   onAgent: (userId: string) => void;
   onOpenAgent: (userId: string, date?: string) => void;
+  statusFilter: string;
+  onStatusFilter: (s: string) => void;
+  /** "key" ascending or "-key" descending; "" = by name. */
+  sort: string;
+  onSort: (s: string) => void;
   /** Enlighten base address; when null the Positive/Negative counts are not links. */
   enlightenUrl?: string | null;
 }) {
   const { base, today, preset, custom, teamId, teams, agentId } = props;
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "displayName", dir: 1 });
+  const statusFilter = STATUS_FILTERS.some((s) => s.value === props.statusFilter) ? props.statusFilter : "all";
+  const sort = parseSort(props.sort);
 
   const range = presetRange(preset, today, custom);
   const qs = new URLSearchParams({ from: range.from, to: range.to, ...(teamId ? { teamId } : {}), ...(agentId ? { agentId } : {}) });
@@ -113,7 +129,10 @@ export function SummaryTab(props: {
   const header = (key: SortKey, label: string, align: "left" | "right" = "right") => (
     <th
       className={`px-3 py-2 font-medium text-[11px] uppercase tracking-wider text-muted-foreground cursor-pointer select-none whitespace-nowrap ${align === "right" ? "text-right" : "text-left"}`}
-      onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : key === "displayName" || key === "topBusy" ? 1 : -1 }))}
+      onClick={() => {
+        const dir = sort.key === key ? (sort.dir === 1 ? -1 : 1) : key === "displayName" || key === "topBusy" ? 1 : -1;
+        props.onSort(key === "displayName" && dir === 1 ? "" : `${dir === -1 ? "-" : ""}${key}`);
+      }}
       data-testid={`sort-${key}`}
     >
       <span className="inline-flex items-center gap-1">
@@ -148,7 +167,7 @@ export function SummaryTab(props: {
           </Select>
         </FilterField>
         <FilterField label="Status">
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <Select value={statusFilter} onValueChange={props.onStatusFilter}>
             <SelectTrigger className="h-8 w-[180px] text-xs" data-testid="select-status"><SelectValue /></SelectTrigger>
             <SelectContent>
               {STATUS_FILTERS.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}

@@ -155,12 +155,13 @@ function Router() {
             </RequireWallboardView>
           )}
         </Route>
-        <Route path="/:customerId/team/:teamId/agents">
+        <Route path="/:customerId/team/:teamId/agents/*?">
           {(params) => (
             <RequireLogin>
               <AgentReport
                 customerId={(params as { customerId: string }).customerId}
                 scope={{ kind: "team", teamId: (params as { teamId: string }).teamId }}
+                subpath={(params as Record<string, string | undefined>)["*"] || ""}
               />
             </RequireLogin>
           )}
@@ -172,12 +173,13 @@ function Router() {
             </RequireWallboardView>
           )}
         </Route>
-        <Route path="/:customerId/group/:groupSlug/agents">
+        <Route path="/:customerId/group/:groupSlug/agents/*?">
           {(params) => (
             <RequireLogin>
               <AgentReport
                 customerId={(params as { customerId: string }).customerId}
                 scope={{ kind: "group", groupSlug: (params as { groupSlug: string }).groupSlug }}
+                subpath={(params as Record<string, string | undefined>)["*"] || ""}
               />
             </RequireLogin>
           )}
